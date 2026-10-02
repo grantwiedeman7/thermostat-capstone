@@ -1,12 +1,33 @@
 9/30/2026
 Author: Grant Wiedeman
+Updated: 10/2/2026
 
-//Description: list of dummy data to help build out the database and dashboard
+//Description: key to the current database fields and the existing dummy data used for the dashboard demo
+
+//Tables:
+
+thermostats: one row per device (who and where it is)
+thermostat_readings: one row per /query/info pull from a device
+
+thermostats.thermostat_id: stable ID from the collector's approved inventory, e.g. T01; not returned by the API
+thermostats.building: from the team's inventory/config, not the device
+thermostats.ip_address: from the team's inventory/config, not /query/info
+thermostats.name: from /query/info "name", e.g. '105 Tara'
+
+thermostat_readings.thermostat_id: same inventory ID; links the reading to thermostats
+thermostat_readings.recorded_at: time the collector records the reading; PostgreSQL uses now() if the collector omits it
 
 //Metrics:
+GET /
+
+model: stored in thermostats.model
+firmware: stored in thermostats.firmware
+api_ver: stored in thermostats.api_ver
+type: stored in thermostats.device_type
+
 GET /query/info
 
-name: 'Tara Apartment 201'
+name: stored in thermostats.name, not in each thermostat_readings row
 mode : (Current thermostat mode
 0: Off
 1: Heat
@@ -20,23 +41,39 @@ state: (Current thermostat state
 3: Lockout
 4: Error)
 
-spacetemp: 
+activestage: current active stage code
+fan: fan setting code
+fanstate: current fan state code
+away: away setting code
+schedule: schedule setting code
+schedulepart: current schedule part code
 
-heattemp
+spacetemp: actual room temperature
+heattemp: heating setpoint
+cooltemp: cooling setpoint
 
-cool temp
+tempunits: temperature unit code (the captured response reports 0)
+hum_setpoint: humidity setpoint
+dehum_setpoint: dehumidification setpoint
+cooltempmin: reported cooling setpoint minimum
+cooltempmax: reported cooling setpoint maximum
+heattempmin: reported heating setpoint minimum
+heattempmax: reported heating setpoint maximum
+setpointdelta: reported setpoint delta
+availablemodes: available modes code
 
-
+All /query/info fields above except name are stored with the same field names in thermostat_readings. The numeric codes are stored as reported by the device.
 
 GET /query/alerts
 name:
 active: t/f
+Alerts are not stored in either table of the current schema. The alert flags below belong to the existing dummy CSV only.
 
 
-made up timestamp
+The dummy CSV's timestamp is made up. The current schema calls the collection time recorded_at and stores building/name in thermostats rather than each reading.
 
 
-Data Key:
+Data Key (existing dummy CSV and Grafana demo; still uses the previous schema layout):
 
 Normal units: 101, 303, 404, 606, 707, 808
 
