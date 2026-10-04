@@ -16,11 +16,12 @@ The repository should contain these files after the dummy database package is ad
 
 ```text
 thermostat-capstone/
-├── database/schema.sql
-└── data/dummy_data/dummyDB-compose/
-    ├── compose.yaml
-    ├── .env.example
-    └── init/01-seed.sql
+└── databases & schema
+    ├── schema.sql
+    └── dummy_data/dummyDB-compose/
+        ├── compose.yaml
+        ├── .env.example
+        └── init/01-seed.sql
 ```
 
 The Compose file reads the schema from `database/schema.sql` and the simulated rows from `dummy-db/init/01-seed.sql`. Check that all four files shown above are present before continuing. If `dummy-db` is missing, get the current project files from the project owner.
