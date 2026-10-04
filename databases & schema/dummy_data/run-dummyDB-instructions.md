@@ -12,23 +12,26 @@ Clone the repository if you do not already have it:
 git clone https://github.com/grantwiedeman7/thermostat-capstone.git
 ```
 
-The repository should contain these files after the dummy database package is added:
+The repository contains these files:
 
 ```text
 thermostat-capstone/
-└── databases & schema
+└── databases & schema/
     ├── schema.sql
-    └── dummy_data/dummyDB-compose/
-        ├── compose.yaml
-        ├── .env.example
-        └── init/01-seed.sql
+    └── dummy_data/
+        ├── run-dummyDB-instructions.md
+        └── dummyDB-compose/
+            ├── compose.yaml
+            ├── .env.example
+            ├── .gitignore
+            └── init/01-seed.sql
 ```
 
-The Compose file reads the schema from `database/schema.sql` and the simulated rows from `dummy-db/init/01-seed.sql`. Check that all four files shown above are present before continuing. If `dummy-db` is missing, get the current project files from the project owner.
+The Compose file reads the schema from `databases & schema/schema.sql` and the simulated rows from `databases & schema/dummy_data/dummyDB-compose/init/01-seed.sql`. Check that those files and `compose.yaml` are present before continuing.
 
 ## 2. Set your local database password
 
-Open PowerShell in `thermostat-capstone/dummy-db`, the folder containing `compose.yaml`. Create your own `.env` file:
+Open PowerShell in `thermostat-capstone/databases & schema/dummy_data/dummyDB-compose`, the folder containing `compose.yaml`. Create your own `.env` file:
 
 ```powershell
 Copy-Item .env.example .env
@@ -54,7 +57,7 @@ From the folder containing `compose.yaml`, run:
 docker compose up -d --wait
 ```
 
-Docker downloads the `postgres:18` image if necessary. On a new database volume, PostgreSQL runs `database/schema.sql` to create the two tables and then imports `init/01-seed.sql`. This can take a little time. The `--wait` option returns when the database health check passes. To check later, run:
+Docker downloads the `postgres:18` image if necessary. On a new database volume, PostgreSQL runs `databases & schema/schema.sql` to create the two tables and then imports `init/01-seed.sql`. This can take a little time. The `--wait` option returns when the database health check passes. To check later, run:
 
 ```powershell
 docker compose ps
@@ -117,7 +120,7 @@ docker compose up -d --wait
 | --- | --- |
 | Docker command cannot connect to the daemon | Start Docker Desktop and wait for its engine to finish starting. Then retry `docker compose up -d --wait`. |
 | Port `5433` is already allocated | Choose an unused `DUMMY_DB_PORT` in `.env`, start Compose again, and enter that same port in DBeaver. |
-| Compose reports that the schema or seed file cannot be mounted | Confirm the two folders are siblings and that `database/schema.sql` and `init/01-seed.sql` exist at the paths shown in step 1. |
+| Compose reports that the schema or seed file cannot be mounted | Confirm `schema.sql` is two folders above `dummyDB-compose` and that `init/01-seed.sql` is inside it, as shown in step 1. |
 | Compose says `DUMMY_DB_PASSWORD` is missing | Create `.env` beside `compose.yaml` and set `DUMMY_DB_PASSWORD` to a nonempty value. |
 | DBeaver cannot connect | Check `docker compose ps` for a healthy `db` service, then compare DBeaver's host, port, database, username, and password with `.env`. |
 | DBeaver asks for a driver | Allow the PostgreSQL driver download and repeat **Test Connection**. |

@@ -11,7 +11,7 @@ services:
       - "127.0.0.1:${DUMMY_DB_PORT:-5433}:5432"
     volumes:
       - dummy_pgdata:/var/lib/postgresql
-      - ../database/schema.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
+      - ../../schema.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
       - ./init/01-seed.sql:/docker-entrypoint-initdb.d/01-seed.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]

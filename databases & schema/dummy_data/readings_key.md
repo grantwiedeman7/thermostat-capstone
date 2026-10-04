@@ -125,12 +125,12 @@ LIMIT 20;
 
 - This is a fixed, local snapshot. The schema in GitHub does not contain the 10,080 rows, and no Compose or seed setup has been added to the repository yet.
 - The existing dummy CSV and Grafana demo dashboard use an older column layout (`timestamp`, names in reading rows, and alert columns). They do not directly describe or query this database.
-- The repository's `database/schema.sql` starts with `DROP TABLE` statements. Running it against a populated database **deletes both tables and their data**. It is intended for rebuilding a disposable database, never for preserving live readings.
+- The repository's `databases & schema/schema.sql` starts with `DROP TABLE` statements. Running it against a populated database **deletes both tables and their data**. It is intended for rebuilding a disposable database, never for preserving live readings.
 - The repository's `QueryInfo.pdf` is a sample response for **105 Tara**, not one of these five fictional devices. It reports `schedule = 0` with `schedulepart = 1`, whereas Venstar's general API documentation calls `255` inactive. This demo uses `255` when scheduling is disabled. The sample also reports setpoint bounds that do not bracket its current setpoints. Confirm these behaviors on real T2000 firmware before applying strict validation rules to live data.
 
 ## Definition sources
 
-- The repository's `database/schema.sql` supplies the exact table names, columns, types, and key relationships.
+- The repository's `databases & schema/schema.sql` supplies the exact table names, columns, types, and key relationships.
 - The repository's `QueryInfo.pdf` supplies an example `GET /` and `GET /query/info` response for a T2000; its values are an example, not readings in this demo.
 - The provided *T2000 Owner's Manual & Installation Instructions* explains user-facing concepts such as room temperature, setpoints, fan behavior, time periods, deadband, and mode restrictions.
 - [Venstar Thermostat Local API documentation](https://developer.venstar.com/documentation/) supplies the API field descriptions and numeric code definitions.
