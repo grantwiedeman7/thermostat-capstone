@@ -17,7 +17,7 @@ The repository should contain these files after the dummy database package is ad
 ```text
 thermostat-capstone/
 ├── database/schema.sql
-└── dummy-db/
+└── data/dummy_data/dummyDB-compose/
     ├── compose.yaml
     ├── .env.example
     └── init/01-seed.sql
