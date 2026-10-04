@@ -1,0 +1,23 @@
+name: thermostat-capstone-dummy
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ${DUMMY_DB_NAME:-thermostat_capstone_dummy}
+      POSTGRES_USER: ${DUMMY_DB_USER:-capstone_dummy}
+      POSTGRES_PASSWORD: ${DUMMY_DB_PASSWORD:?Set DUMMY_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${DUMMY_DB_PORT:-5433}:5432"
+    volumes:
+      - dummy_pgdata:/var/lib/postgresql
+      - ../database/schema.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
+      - ./init/01-seed.sql:/docker-entrypoint-initdb.d/01-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  dummy_pgdata:
