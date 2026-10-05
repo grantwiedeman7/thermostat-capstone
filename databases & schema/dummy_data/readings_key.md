@@ -123,7 +123,6 @@ LIMIT 20;
 
 ## Scope and cautions
 
-- This is a fixed, local snapshot. The schema in GitHub does not contain the 10,080 rows, and no Compose or seed setup has been added to the repository yet.
 - The existing dummy CSV and Grafana demo dashboard use an older column layout (`timestamp`, names in reading rows, and alert columns). They do not directly describe or query this database.
 - The repository's `databases & schema/schema.sql` starts with `DROP TABLE` statements. Running it against a populated database **deletes both tables and their data**. It is intended for rebuilding a disposable database, never for preserving live readings.
 - The repository's `QueryInfo.pdf` is a sample response for **105 Tara**, not one of these five fictional devices. It reports `schedule = 0` with `schedulepart = 1`, whereas Venstar's general API documentation calls `255` inactive. This demo uses `255` when scheduling is disabled. The sample also reports setpoint bounds that do not bracket its current setpoints. Confirm these behaviors on real T2000 firmware before applying strict validation rules to live data.
