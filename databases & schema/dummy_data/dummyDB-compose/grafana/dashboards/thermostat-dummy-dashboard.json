@@ -1,0 +1,253 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "A fixed, simulated seven-day snapshot for five fictional Tara thermostats. Data is not live and does not come from real devices.",
+  "editable": false,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-dummy-postgres"
+      },
+      "description": "The last simulated reading in the selected time range for the thermostat chosen above.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Room temperature (°F)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "fahrenheit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*setpoint.*\\(°F\\)/"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "fahrenheit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "13.2.1",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-dummy-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT DISTINCT ON (r.thermostat_id)\n  t.name AS \"Thermostat\",\n  r.spacetemp::double precision AS \"Room temperature (°F)\",\n  r.heattemp::double precision AS \"Heating setpoint (°F)\",\n  r.cooltemp::double precision AS \"Cooling setpoint (°F)\",\n  r.recorded_at AS \"Recorded at\"\nFROM thermostat_readings AS r\nJOIN thermostats AS t ON t.thermostat_id = r.thermostat_id\nWHERE $__timeFilter(r.recorded_at)\n  AND r.thermostat_id IN (${thermostat:sqlstring})\nORDER BY r.thermostat_id, r.recorded_at DESC;",
+          "refId": "A"
+        }
+      ],
+      "title": "Latest simulated reading for $thermostat",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-dummy-postgres"
+      },
+      "description": "The simulated room temperature for the thermostat chosen above. Dashed lines show its heating and cooling setpoints.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "Temperature (°F)",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "pointSize": 2,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 1,
+          "unit": "fahrenheit"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*setpoint$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    8,
+                    8
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 15,
+        "w": 24,
+        "x": 0,
+        "y": 9
+      },
+      "id": 2,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "right",
+          "showLegend": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "13.2.1",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-dummy-postgres"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  series.recorded_at AS \"time\",\n  series.metric,\n  series.value\nFROM (\n  SELECT r.recorded_at, t.name || ' room' AS metric, r.spacetemp::double precision AS value\n  FROM thermostat_readings AS r\n  JOIN thermostats AS t ON t.thermostat_id = r.thermostat_id\n  WHERE $__timeFilter(r.recorded_at)\n    AND r.thermostat_id IN (${thermostat:sqlstring})\n  UNION ALL\n  SELECT r.recorded_at, t.name || ' heat setpoint' AS metric, r.heattemp::double precision AS value\n  FROM thermostat_readings AS r\n  JOIN thermostats AS t ON t.thermostat_id = r.thermostat_id\n  WHERE $__timeFilter(r.recorded_at)\n    AND r.thermostat_id IN (${thermostat:sqlstring})\n  UNION ALL\n  SELECT r.recorded_at, t.name || ' cool setpoint' AS metric, r.cooltemp::double precision AS value\n  FROM thermostat_readings AS r\n  JOIN thermostats AS t ON t.thermostat_id = r.thermostat_id\n  WHERE $__timeFilter(r.recorded_at)\n    AND r.thermostat_id IN (${thermostat:sqlstring})\n) AS series\nORDER BY series.recorded_at, series.metric;",
+          "refId": "A"
+        }
+      ],
+      "title": "$thermostat room temperature and setpoints over time",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": false,
+  "schemaVersion": 42,
+  "tags": [
+    "dummy-data",
+    "simulated",
+    "thermostat-capstone"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "selected": true,
+          "text": "100 Tara",
+          "value": "T100"
+        },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "thermostat-dummy-postgres"
+        },
+        "definition": "SELECT name AS __text, thermostat_id AS __value FROM thermostats ORDER BY name;",
+        "hide": 0,
+        "includeAll": false,
+        "label": "Thermostat",
+        "multi": false,
+        "name": "thermostat",
+        "options": [],
+        "query": "SELECT name AS __text, thermostat_id AS __value FROM thermostats ORDER BY name;",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "2026-09-25T20:30:00.000Z",
+    "to": "2026-10-02T20:25:00.000Z"
+  },
+  "timepicker": {},
+  "timezone": "utc",
+  "title": "Tara Dummy Thermostat Overview (Simulated Data)",
+  "uid": "tara-dummy-overview",
+  "version": 2,
+  "weekStart": ""
+}
