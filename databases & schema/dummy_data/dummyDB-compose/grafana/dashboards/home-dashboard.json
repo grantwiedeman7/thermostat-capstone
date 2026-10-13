@@ -4,18 +4,25 @@
   "metadata": {
     "name": "adtqwmt",
     "namespace": "default",
-    "uid": "c62a8985-fef8-451e-b3dd-3fd28f2e7e54",
-    "resourceVersion": "1791855590704983",
-    "generation": 3,
-    "creationTimestamp": "2026-10-13T01:37:19Z",
+    "uid": "b6b75140-be74-4058-bfb6-fee46df740bf",
+    "resourceVersion": "1791917013922011",
+    "generation": 2,
+    "creationTimestamp": "2026-10-13T15:59:00Z",
     "labels": {
-      "grafana.app/deprecatedInternalID": "1796292288081920"
+      "grafana.app/deprecatedInternalID": "2352972022820864"
     },
     "annotations": {
-      "grafana.app/createdBy": "user:fg0y853uvr9j4a",
-      "grafana.app/saved-from-ui": "Grafana v13.2.1 (56cd3e9288)",
-      "grafana.app/updatedBy": "user:fg0y853uvr9j4a",
-      "grafana.app/updatedTimestamp": "2026-10-13T01:39:50Z"
+      "grafana.app/createdBy": "access-policy:service",
+      "grafana.app/folder": "thermostat-capstone",
+      "grafana.app/managedBy": "classic-file-provisioning",
+      "grafana.app/managerId": "Thermostat capstone dashboards",
+      "grafana.app/sourceChecksum": "97ec9c09e052e78ab8595515d286d63e",
+      "grafana.app/sourcePath": "/var/lib/grafana/dashboards/home-dashboard.json",
+      "grafana.app/sourceTimestamp": "1791916801000",
+      "grafana.app/updatedBy": "access-policy:service",
+      "grafana.app/updatedTimestamp": "2026-10-13T18:43:33Z",
+      "grafana.app/folderTitle": "Thermostat Capstone",
+      "grafana.app/folderUrl": "/dashboards/f/thermostat-capstone/thermostat-capstone"
     }
   },
   "spec": {
@@ -23,26 +30,266 @@
       {
         "kind": "AnnotationQuery",
         "spec": {
-          "query": {
-            "kind": "DataQuery",
-            "group": "grafana",
-            "version": "v0",
-            "datasource": {
-              "name": "-- Grafana --"
-            },
-            "spec": {}
-          },
+          "builtIn": true,
           "enable": true,
           "hide": true,
           "iconColor": "rgba(0, 211, 255, 1)",
           "name": "Annotations & Alerts",
-          "builtIn": true
+          "query": {
+            "datasource": {
+              "name": "-- Grafana --"
+            },
+            "group": "grafana",
+            "kind": "DataQuery",
+            "spec": {},
+            "version": "v0"
+          }
         }
       }
     ],
     "cursorSync": "Off",
     "editable": true,
-    "elements": {},
+    "elements": {
+      "panel-1": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "thermostat-dummy-postgres"
+                      },
+                      "group": "grafana-postgresql-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "dataset": "thermostat_capstone_dummy",
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "SELECT\n  t.name             AS \"Thermostat\",\n  t.building         AS \"Building\",\n  latest.spacetemp   AS \"Room Fahrenheit\",\n  CASE WHEN latest.spacetemp < 60 THEN 'Too cold' ELSE 'Too hot' END AS \"Warning\",\n  latest.recorded_at AS \"Last Reading\"\nFROM (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, mode\n  FROM thermostat_readings\n  WHERE $__timeFilter(recorded_at)\n  ORDER BY thermostat_id, recorded_at DESC\n) AS latest\nJOIN thermostats AS t ON t.thermostat_id = latest.thermostat_id\nWHERE latest.mode = 0\n  AND (latest.spacetemp < 60 OR latest.spacetemp > 78)\nORDER BY latest.spacetemp DESC;",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {},
+              "transformations": []
+            }
+          },
+          "description": "",
+          "id": 1,
+          "links": [],
+          "title": "Units off and out of range",
+          "vizConfig": {
+            "group": "stat",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "noValue": "0",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      },
+                      {
+                        "color": "red",
+                        "value": 1
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              },
+              "options": {
+                "colorMode": "background_solid",
+                "graphMode": "area",
+                "justifyMode": "auto",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "count"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "auto",
+                "wideLayout": true
+              }
+            },
+            "version": "13.2.1"
+          }
+        }
+      },
+      "panel-2": {
+        "kind": "Panel",
+        "spec": {
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "hidden": false,
+                    "query": {
+                      "datasource": {
+                        "name": "thermostat-dummy-postgres"
+                      },
+                      "group": "grafana-postgresql-datasource",
+                      "kind": "DataQuery",
+                      "spec": {
+                        "dataset": "thermostat_capstone_dummy",
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "   SELECT\n     t.name             AS \"Thermostat\",\n     t.building         AS \"Building\",\n     latest.spacetemp   AS \"Room Fahrenheit\",\n     CASE WHEN latest.spacetemp < 60 THEN 'Too cold' ELSE 'Too hot' END AS \"Warning\",\n     latest.recorded_at AS \"Last Reading\"\n   FROM (\n     SELECT DISTINCT ON (thermostat_id)\n       thermostat_id, recorded_at, spacetemp, mode\n     FROM thermostat_readings\n     WHERE $__timeFilter(recorded_at)\n     ORDER BY thermostat_id, recorded_at DESC\n   ) AS latest\n   JOIN thermostats AS t ON t.thermostat_id = latest.thermostat_id\n   WHERE latest.mode = 0\n     AND (latest.spacetemp < 60 OR latest.spacetemp > 78)\n   ORDER BY latest.spacetemp DESC;",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "version": "v0"
+                    },
+                    "refId": "A"
+                  }
+                }
+              ],
+              "queryOptions": {},
+              "transformations": []
+            }
+          },
+          "description": "",
+          "id": 2,
+          "links": [],
+          "title": "Units off and out of range: details",
+          "vizConfig": {
+            "group": "table",
+            "kind": "VizConfig",
+            "spec": {
+              "fieldConfig": {
+                "defaults": {
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "custom": {
+                    "align": "auto",
+                    "cellOptions": {
+                      "type": "auto"
+                    },
+                    "footer": {
+                      "reducers": []
+                    },
+                    "inspect": false
+                  },
+                  "noValue": "None detected",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": 0
+                      },
+                      {
+                        "color": "red",
+                        "value": 80
+                      }
+                    ]
+                  }
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Warning",
+                      "scope": "series"
+                    },
+                    "properties": [
+                      {
+                        "id": "mappings",
+                        "value": [
+                          {
+                            "options": {
+                              "Too cold": {
+                                "color": "blue",
+                                "index": 1
+                              },
+                              "Too hot": {
+                                "color": "red",
+                                "index": 0
+                              }
+                            },
+                            "type": "value"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "applyToRow": false,
+                          "mode": "gradient",
+                          "type": "color-background"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "options": {
+                "cellHeight": "sm",
+                "showHeader": true
+              }
+            },
+            "version": "13.2.1"
+          }
+        }
+      }
+    },
     "layout": {
       "kind": "RowsLayout",
       "spec": {
@@ -50,56 +297,75 @@
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "Alerts",
               "collapse": false,
               "layout": {
                 "kind": "AutoGridLayout",
                 "spec": {
-                  "maxColumnCount": 3,
                   "columnWidthMode": "standard",
-                  "rowHeightMode": "standard",
-                  "items": []
+                  "items": [
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-1"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-2"
+                        }
+                      }
+                    }
+                  ],
+                  "maxColumnCount": 3,
+                  "rowHeightMode": "standard"
                 }
-              }
+              },
+              "title": "Alerts"
             }
           },
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "Trend Analysis",
               "collapse": false,
               "layout": {
                 "kind": "GridLayout",
                 "spec": {
                   "items": []
                 }
-              }
+              },
+              "title": "Trend Analysis"
             }
           },
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "Efficiency",
               "collapse": false,
               "layout": {
                 "kind": "GridLayout",
                 "spec": {
                   "items": []
                 }
-              }
+              },
+              "title": "Efficiency"
             }
           },
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "Map",
               "collapse": false,
               "layout": {
                 "kind": "GridLayout",
                 "spec": {
                   "items": []
                 }
-              }
+              },
+              "title": "Map"
             }
           }
         ]
@@ -107,12 +373,17 @@
     },
     "links": [],
     "liveNow": false,
+    "preferences": {
+      "layout": {
+        "kind": "GridLayout",
+        "spec": {
+          "items": []
+        }
+      }
+    },
     "preload": false,
     "tags": [],
     "timeSettings": {
-      "timezone": "utc",
-      "from": "2026-09-25T20:30:00.000Z",
-      "to": "2026-10-02T20:25:00.000Z",
       "autoRefresh": "",
       "autoRefreshIntervals": [
         "5s",
@@ -126,18 +397,13 @@
         "2h",
         "1d"
       ],
+      "fiscalYearStartMonth": 0,
+      "from": "2026-09-25T20:30:00.000Z",
       "hideTimepicker": false,
-      "fiscalYearStartMonth": 0
+      "timezone": "utc",
+      "to": "2026-10-02T20:25:00.000Z"
     },
     "title": "Home",
-    "variables": [],
-    "preferences": {
-      "layout": {
-        "kind": "GridLayout",
-        "spec": {
-          "items": []
-        }
-      }
-    }
+    "variables": []
   }
 }
