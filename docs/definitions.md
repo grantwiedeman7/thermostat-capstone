@@ -15,6 +15,16 @@ The thermostat is turned off, and the room is colder than 60°F or warmer than 7
 
 The thermostat is heating or cooling, but the room is more than 4°F away from the temperature it is set to. This can mean the equipment is struggling to keep up. Open questions: how to handle auto mode, and how long the gap must last before it counts (a gap right after someone changes the setpoint is normal).
 
+## Unit Detail
+
+### Raw readings
+**Status:** Built (Unit Detail dashboard)
+**Query:** `queries/raw_readings.sql`
+
+Every reading for the thermostat selected in the dropdown, within the selected time range, newest first. Use the time picker for quick ranges (last 24 hours, 7 days) or exact dates.
+
+To export to Excel: ⋮ → Inspect → Data → turn on Download for Excel → Download CSV. The export includes only what the table shows: the selected unit and time range.
+
 ## Thermostat fields
 
 Code meanings come from Venstar's local API documentation.
