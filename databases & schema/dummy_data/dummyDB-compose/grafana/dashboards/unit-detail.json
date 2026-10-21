@@ -50,7 +50,7 @@
         "query": "grafana-postgresql-datasource",
         "current": {
           "text": "Collector Demo",
-          "value": "bg1xic4mkn0u8d"
+          "value": "collector-demo"
         },
         "hide": 0,
         "refresh": 1,

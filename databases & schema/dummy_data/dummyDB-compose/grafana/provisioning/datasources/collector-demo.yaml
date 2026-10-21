@@ -1,0 +1,27 @@
+apiVersion: 1
+
+# Second data source: the collector demo's database (216 simulated thermostats,
+# live readings every minute). Runs in its own Docker setup and is reached
+# through the host on COLLECTOR_DEMO_DB_PORT (default 5434).
+# The grafana_reader login in that database is created by
+# scripts/setup-collector-demo-db.sh (see docs/collector-demo-setup.md).
+datasources:
+  - name: Collector Demo
+    uid: collector-demo
+    type: postgres
+    access: proxy
+    url: host.docker.internal:$COLLECTOR_DEMO_DB_PORT
+    user: grafana_reader
+    secureJsonData:
+      password: $DEMO_GRAFANA_DB_PASSWORD
+    jsonData:
+      database: thermostat_collector_demo
+      sslmode: disable
+      postgresVersion: 1800
+      timescaledb: false
+      timeInterval: 1m
+      maxOpenConns: 10
+      maxIdleConns: 2
+      connMaxLifetime: 14400
+    isDefault: false
+    editable: false

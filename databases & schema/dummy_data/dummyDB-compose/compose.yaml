@@ -36,6 +36,11 @@ services:
       DUMMY_DB_NAME: ${DUMMY_DB_NAME:-thermostat_capstone_dummy}
       GRAFANA_DB_USER: ${GRAFANA_DB_USER:-grafana_reader}
       GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?Set GRAFANA_DB_PASSWORD in .env}
+      # Collector demo data source (optional; see docs/collector-demo-setup.md)
+      DEMO_GRAFANA_DB_PASSWORD: ${DEMO_GRAFANA_DB_PASSWORD:-}
+      COLLECTOR_DEMO_DB_PORT: ${COLLECTOR_DEMO_DB_PORT:-5434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
     volumes:

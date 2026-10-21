@@ -63,12 +63,12 @@
                     "hidden": false,
                     "query": {
                       "datasource": {
-                        "name": "thermostat-dummy-postgres"
+                        "name": "collector-demo"
                       },
                       "group": "grafana-postgresql-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "dataset": "thermostat_capstone_dummy",
+                        "dataset": "thermostat_collector_demo",
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
@@ -166,12 +166,12 @@
                     "hidden": false,
                     "query": {
                       "datasource": {
-                        "name": "thermostat-dummy-postgres"
+                        "name": "collector-demo"
                       },
                       "group": "grafana-postgresql-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "dataset": "thermostat_capstone_dummy",
+                        "dataset": "thermostat_collector_demo",
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
@@ -544,12 +544,12 @@
                     "hidden": false,
                     "query": {
                       "datasource": {
-                        "name": "thermostat-dummy-postgres"
+                        "name": "collector-demo"
                       },
                       "group": "grafana-postgresql-datasource",
                       "kind": "DataQuery",
                       "spec": {
-                        "dataset": "thermostat_capstone_dummy",
+                        "dataset": "thermostat_collector_demo",
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
@@ -869,7 +869,7 @@
     "preload": false,
     "tags": [],
     "timeSettings": {
-      "autoRefresh": "",
+      "autoRefresh": "1m",
       "autoRefreshIntervals": [
         "5s",
         "10s",
@@ -883,10 +883,10 @@
         "1d"
       ],
       "fiscalYearStartMonth": 0,
-      "from": "2026-09-25T20:30:00.000Z",
+      "from": "now-1h",
       "hideTimepicker": false,
-      "timezone": "utc",
-      "to": "2026-10-02T20:25:00.000Z"
+      "timezone": "America/Chicago",
+      "to": "now"
     },
     "title": "Home",
     "variables": []
