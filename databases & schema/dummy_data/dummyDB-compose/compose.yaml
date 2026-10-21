@@ -16,6 +16,7 @@ services:
       - ../../schema.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
       - ./init/01-seed.sql:/docker-entrypoint-initdb.d/01-seed.sql:ro
       - ../shared/grafana-reader.sh:/docker-entrypoint-initdb.d/02-grafana-reader.sh:ro
+      - ./init/03-outdoor-and-efficiency.sql:/docker-entrypoint-initdb.d/03-outdoor-and-efficiency.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
