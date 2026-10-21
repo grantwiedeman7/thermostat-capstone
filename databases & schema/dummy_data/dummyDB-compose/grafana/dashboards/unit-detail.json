@@ -14,7 +14,7 @@
   "editable": true,
   "graphTooltip": 1,
   "schemaVersion": 41,
-  "version": 1,
+  "version": 7,
   "links": [
     {
       "type": "dashboards",
@@ -71,16 +71,12 @@
         "definition": "SELECT thermostat_id AS __value, name || ' (' || thermostat_id || ')' AS __text\nFROM thermostats\nORDER BY thermostat_id;",
         "refresh": 1,
         "sort": 0,
-        "multi": true,
-        "includeAll": true,
+        "multi": false,
+        "includeAll": false,
         "allValue": null,
         "current": {
-          "text": [
-            "All"
-          ],
-          "value": [
-            "$__all"
-          ]
+          "text": "001 Tara (T001)",
+          "value": "T001"
         },
         "hide": 0,
         "options": [],
@@ -92,7 +88,7 @@
     {
       "type": "row",
       "id": 1,
-      "title": "Right now",
+      "title": "All units",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -127,7 +123,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE thermostat_id IN (${thermostat:sqlstring})\n    AND recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE t.thermostat_id IN (${thermostat:sqlstring})\n)\nSELECT count(*) FILTER (WHERE status <> 'OK') AS \"Units with issues\" FROM status;"
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n)\nSELECT count(*) FILTER (WHERE status <> 'OK') AS \"Units with issues\" FROM status;"
         }
       ],
       "fieldConfig": {
@@ -190,7 +186,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE thermostat_id IN (${thermostat:sqlstring})\n    AND recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE t.thermostat_id IN (${thermostat:sqlstring})\n)\nSELECT count(*) FILTER (WHERE status = 'OK') AS \"Units OK\" FROM status;"
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n)\nSELECT count(*) FILTER (WHERE status = 'OK') AS \"Units OK\" FROM status;"
         }
       ],
       "fieldConfig": {
@@ -249,7 +245,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE thermostat_id IN (${thermostat:sqlstring})\n    AND recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE t.thermostat_id IN (${thermostat:sqlstring})\n)\nSELECT count(*) FILTER (WHERE state IN (1, 2) AND status NOT LIKE 'Not reporting%') AS \"Heating or cooling now\" FROM status;"
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n)\nSELECT count(*) FILTER (WHERE state IN (1, 2) AND status NOT LIKE 'Not reporting%') AS \"Heating or cooling now\" FROM status;"
         }
       ],
       "fieldConfig": {
@@ -308,7 +304,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE thermostat_id IN (${thermostat:sqlstring})\n    AND recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE t.thermostat_id IN (${thermostat:sqlstring})\n)\nSELECT round(avg(spacetemp) FILTER (WHERE recorded_at > now() - interval '5 minutes'), 1) AS \"Average room °F\" FROM status;"
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n)\nSELECT round(avg(spacetemp) FILTER (WHERE recorded_at > now() - interval '5 minutes'), 1) AS \"Average room °F\" FROM status;"
         }
       ],
       "fieldConfig": {
@@ -369,7 +365,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE thermostat_id IN (${thermostat:sqlstring})\n    AND recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE t.thermostat_id IN (${thermostat:sqlstring})\n)\nSELECT\n  name        AS \"Thermostat\",\n  building    AS \"Building\",\n  status      AS \"Status\",\n  spacetemp   AS \"Room °F\",\n  heattemp    AS \"Heat setpoint\",\n  cooltemp    AS \"Cool setpoint\",\n  mode        AS \"Mode\",\n  state       AS \"Doing\",\n  recorded_at AS \"Last reading\"\nFROM status\nORDER BY (status = 'OK'), thermostat_id;"
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n)\nSELECT\n  name        AS \"Thermostat\",\n  building    AS \"Building\",\n  status      AS \"Status\",\n  spacetemp   AS \"Room °F\",\n  heattemp    AS \"Heat setpoint\",\n  cooltemp    AS \"Cool setpoint\",\n  mode        AS \"Mode\",\n  state       AS \"Doing\",\n  recorded_at AS \"Last reading\"\nFROM status\nORDER BY (status = 'OK'), thermostat_id;"
         }
       ],
       "fieldConfig": {
@@ -567,32 +563,77 @@
       }
     },
     {
-      "type": "row",
-      "id": 7,
-      "title": "Trends",
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 17
-      },
-      "panels": []
-    },
-    {
-      "type": "timeseries",
-      "id": 8,
-      "title": "Room temperature by unit",
-      "description": "One line per selected thermostat. Pick fewer units in the Thermostat drop-down to compare them clearly.",
+      "id": 21,
+      "type": "table",
+      "title": "Longest sustained setpoint gaps across the fleet",
+      "description": "Top ten units in the selected period, capped at its most recent 24 hours. An episode needs five consecutive one-minute readings above a 4°F active heating/cooling gap, spanning four minutes. A gap over 90 seconds or an activity change starts a new episode. Duration ends at the last observation; it is not equipment runtime.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "${ds}"
       },
       "gridPos": {
-        "h": 9,
-        "w": 24,
         "x": 0,
-        "y": 18
+        "y": 17,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${ds}"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH samples AS (\n  SELECT t.thermostat_id, t.name, date_trunc('minute', r.recorded_at) AS minute,\n         r.recorded_at, r.state,\n         CASE\n           WHEN r.state = 1 AND r.tempunits IN (0, 1)\n             THEN greatest(r.heattemp - r.spacetemp, 0) * CASE r.tempunits WHEN 0 THEN 1.0 WHEN 1 THEN 1.8 END\n           WHEN r.state = 2 AND r.tempunits IN (0, 1)\n             THEN greatest(r.spacetemp - r.cooltemp, 0) * CASE r.tempunits WHEN 0 THEN 1.0 WHEN 1 THEN 1.8 END\n         END AS gap_f\n  FROM thermostats t\n  CROSS JOIN LATERAL (\n    SELECT recorded_at, state, tempunits, spacetemp, heattemp, cooltemp\n    FROM thermostat_readings\n    WHERE thermostat_id = t.thermostat_id\n      AND recorded_at >= greatest($__timeFrom()::timestamptz,\n                                  $__timeTo()::timestamptz - interval '24 hours')\n      AND recorded_at <= $__timeTo()::timestamptz\n    ORDER BY recorded_at\n  ) r\n),\nminute_samples AS (\n  SELECT DISTINCT ON (thermostat_id, minute)\n         thermostat_id, name, minute, state, gap_f\n  FROM samples ORDER BY thermostat_id, minute, recorded_at DESC\n),\nprevious AS (\n  SELECT minute_samples.*,\n         lag(minute) OVER (PARTITION BY thermostat_id ORDER BY minute) AS prior_minute,\n         lag(state) OVER (PARTITION BY thermostat_id ORDER BY minute) AS prior_state,\n         lag(gap_f) OVER (PARTITION BY thermostat_id ORDER BY minute) AS prior_gap\n  FROM minute_samples\n),\ntagged AS (\n  SELECT previous.*,\n         sum(CASE WHEN gap_f > 4 AND prior_gap > 4 AND state = prior_state\n                        AND minute - prior_minute <= interval '90 seconds'\n                  THEN 0 ELSE 1 END)\n           OVER (PARTITION BY thermostat_id ORDER BY minute) AS run_id\n  FROM previous\n),\nepisodes AS (\n  SELECT thermostat_id, name, state, run_id,\n         min(minute) AS started_at, max(minute) AS ended_at, max(gap_f) AS peak_gap_f\n  FROM tagged WHERE gap_f > 4\n  GROUP BY thermostat_id, name, state, run_id\n  HAVING count(*) >= 5 AND max(minute) - min(minute) >= interval '4 minutes'\n),\nranked AS (\n  SELECT name AS \"Thermostat\",\n         CASE state WHEN 1 THEN 'Heating' WHEN 2 THEN 'Cooling' END AS \"Activity\",\n         count(*) AS \"Episodes\",\n         round(max(extract(epoch FROM ended_at - started_at) / 60)::numeric, 1) AS \"Longest (min)\",\n         round(max(peak_gap_f)::numeric, 1) AS \"Peak gap (°F)\"\n  FROM episodes GROUP BY thermostat_id, name, state\n  ORDER BY \"Longest (min)\" DESC, \"Peak gap (°F)\" DESC\n  LIMIT 10\n)\nSELECT * FROM ranked\nUNION ALL\nSELECT 'No qualifying episodes'::text, NULL::text, 0::bigint, NULL::numeric, NULL::numeric\nWHERE NOT EXISTS (SELECT 1 FROM ranked)\nORDER BY \"Longest (min)\" DESC NULLS LAST, \"Thermostat\";"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "type": "row",
+      "id": 7,
+      "title": "Selected thermostat trends",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Room temperature and setpoints",
+      "description": "Selected thermostat only. One-minute averages of observed room temperature and configured heat/cool setpoints. Celsius readings convert to °F; unknown units are omitted. Missing minutes remain gaps.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${ds}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 8
       },
       "targets": [
         {
@@ -604,7 +645,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT\n  r.recorded_at AS time,\n  t.name        AS metric,\n  r.spacetemp   AS value\nFROM thermostat_readings r\nJOIN thermostats t USING (thermostat_id)\nWHERE $__timeFilter(r.recorded_at)\n  AND r.thermostat_id IN (${thermostat:sqlstring})\nORDER BY 1;"
+          "rawSql": "SELECT date_trunc('minute', recorded_at) AS time,\n       avg(CASE tempunits WHEN 0 THEN spacetemp WHEN 1 THEN spacetemp * 9.0 / 5 + 32 END)::double precision AS \"Room\",\n       avg(CASE tempunits WHEN 0 THEN heattemp WHEN 1 THEN heattemp * 9.0 / 5 + 32 END)::double precision AS \"Heat setpoint\",\n       avg(CASE tempunits WHEN 0 THEN cooltemp WHEN 1 THEN cooltemp * 9.0 / 5 + 32 END)::double precision AS \"Cool setpoint\"\nFROM thermostat_readings\nWHERE $__timeFilter(recorded_at)\n  AND thermostat_id IN (${thermostat:sqlstring})\n  AND tempunits IN (0, 1)\nGROUP BY 1 ORDER BY 1;"
         }
       ],
       "fieldConfig": {
@@ -616,23 +657,21 @@
           },
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 1,
+            "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never",
+            "showPoints": "auto",
             "spanNulls": false,
-            "insertNulls": 300000
+            "insertNulls": 90000
           }
         },
         "overrides": []
       },
       "options": {
         "legend": {
-          "displayMode": "table",
-          "placement": "right",
+          "displayMode": "list",
+          "placement": "bottom",
           "calcs": [
-            "lastNotNull",
-            "min",
-            "max"
+            "lastNotNull"
           ],
           "showLegend": true
         },
@@ -643,19 +682,19 @@
       }
     },
     {
-      "type": "state-timeline",
-      "id": 9,
-      "title": "What each unit was doing",
-      "description": "Idle, heating, cooling, lockout, or error over time, one bar per thermostat.",
+      "id": 17,
+      "type": "timeseries",
+      "title": "Distance from active setpoint",
+      "description": "Positive °F gap while state reports heating or cooling. Sustained means at least five consecutive one-minute readings above 4°F, spanning at least four minutes, with no observation gap over 90 seconds or activity change. A missing poll breaks the episode.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "${ds}"
       },
       "gridPos": {
-        "h": 8,
-        "w": 24,
         "x": 0,
-        "y": 27
+        "y": 34,
+        "w": 24,
+        "h": 8
       },
       "targets": [
         {
@@ -667,66 +706,264 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT\n  r.recorded_at AS time,\n  t.name        AS metric,\n  r.state       AS value\nFROM thermostat_readings r\nJOIN thermostats t USING (thermostat_id)\nWHERE $__timeFilter(r.recorded_at)\n  AND r.thermostat_id IN (${thermostat:sqlstring})\nORDER BY 1;"
+          "rawSql": "WITH minute AS (\n  SELECT DISTINCT ON (date_trunc('minute', recorded_at))\n         date_trunc('minute', recorded_at) AS time, state,\n         CASE\n           WHEN state = 1 AND tempunits IN (0, 1)\n             THEN greatest(heattemp - spacetemp, 0) * CASE tempunits WHEN 0 THEN 1.0 WHEN 1 THEN 1.8 END\n           WHEN state = 2 AND tempunits IN (0, 1)\n             THEN greatest(spacetemp - cooltemp, 0) * CASE tempunits WHEN 0 THEN 1.0 WHEN 1 THEN 1.8 END\n         END AS gap_f\n  FROM thermostat_readings\n  WHERE $__timeFilter(recorded_at) AND thermostat_id IN (${thermostat:sqlstring})\n  ORDER BY date_trunc('minute', recorded_at), recorded_at DESC\n),\nprevious AS (\n  SELECT minute.*, lag(time) OVER (ORDER BY time) AS prior_time,\n         lag(state) OVER (ORDER BY time) AS prior_state,\n         lag(gap_f) OVER (ORDER BY time) AS prior_gap\n  FROM minute\n),\ntagged AS (\n  SELECT previous.*,\n         sum(CASE WHEN gap_f > 4 AND prior_gap > 4 AND state = prior_state\n                        AND time - prior_time <= interval '90 seconds'\n                  THEN 0 ELSE 1 END) OVER (ORDER BY time) AS run_id\n  FROM previous\n),\nsustained AS (\n  SELECT run_id FROM tagged WHERE gap_f > 4 GROUP BY run_id\n  HAVING count(*) >= 5 AND max(time) - min(time) >= interval '4 minutes'\n)\nSELECT t.time, t.gap_f::double precision AS \"Active setpoint gap\",\n       4::double precision AS \"4°F review threshold\",\n       CASE WHEN s.run_id IS NOT NULL AND t.gap_f > 4\n            THEN t.gap_f::double precision END AS \"Sustained >4°F\"\nFROM tagged t LEFT JOIN sustained s USING (run_id)\nORDER BY t.time;"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "fahrenheit",
+          "decimals": 1,
           "color": {
-            "mode": "fixed",
-            "fixedColor": "transparent"
+            "mode": "palette-classic"
           },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "Idle",
-                  "color": "transparent",
-                  "index": 0
-                },
-                "1": {
-                  "text": "Heating",
-                  "color": "orange",
-                  "index": 1
-                },
-                "2": {
-                  "text": "Cooling",
-                  "color": "blue",
-                  "index": 2
-                },
-                "3": {
-                  "text": "Lockout",
-                  "color": "red",
-                  "index": 3
-                },
-                "4": {
-                  "text": "Error",
-                  "color": "dark-red",
-                  "index": 4
-                }
-              }
-            }
-          ],
           "custom": {
-            "fillOpacity": 80,
-            "lineWidth": 0
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 90000
           }
         },
         "overrides": []
       },
       "options": {
-        "showValue": "never",
-        "mergeValues": true,
-        "rowHeight": 0.8,
-        "alignValue": "left",
         "legend": {
-          "showLegend": true,
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "showLegend": true
         },
         "tooltip": {
-          "mode": "single"
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Heating, cooling, and fan activity by hour",
+      "description": "Percent of valid /query/info samples in each hour reporting heating, cooling, or fan on. Partial hours use available samples. These shares are not measured equipment runtime.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${ds}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${ds}"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('hour', recorded_at) AS time,\n       round(100.0 * count(*) FILTER (WHERE state = 1) /\n             nullif(count(*) FILTER (WHERE state IS NOT NULL), 0), 1)::double precision AS \"Heating samples %\",\n       round(100.0 * count(*) FILTER (WHERE state = 2) /\n             nullif(count(*) FILTER (WHERE state IS NOT NULL), 0), 1)::double precision AS \"Cooling samples %\",\n       round(100.0 * count(*) FILTER (WHERE fanstate = 1) /\n             nullif(count(*) FILTER (WHERE fanstate IS NOT NULL), 0), 1)::double precision AS \"Fan on samples %\"\nFROM thermostat_readings\nWHERE $__timeFilter(recorded_at) AND thermostat_id IN (${thermostat:sqlstring})\nGROUP BY 1 ORDER BY 1;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 5400000
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Selected room versus KCOU outdoor temperature",
+      "description": "The selected simulated thermostat supplies room readings. The separate NWS KCOU weather feed supplies outdoor observations; it does not measure conditions at this apartment. Check weather age below before comparing.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 18,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${ds}"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('minute', recorded_at) AS time,\n       avg(CASE tempunits WHEN 0 THEN spacetemp WHEN 1 THEN spacetemp * 9.0 / 5 + 32 END)::double precision AS \"Selected room\"\nFROM thermostat_readings\nWHERE $__timeFilter(recorded_at) AND thermostat_id IN (${thermostat:sqlstring})\n  AND tempunits IN (0, 1)\nGROUP BY 1 ORDER BY 1;"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-dummy-postgres"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT observed_at AS time, temp_f::double precision AS \"KCOU outdoor (NWS)\"\nFROM outdoor_temps\nWHERE $__timeFilter(observed_at) AND station_id = 'KCOU' AND temp_f IS NOT NULL\nORDER BY 1;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "fahrenheit",
+          "decimals": 1,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 90000
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "KCOU outdoor (NWS)"
+            },
+            "properties": [
+              {
+                "id": "custom.insertNulls",
+                "value": 3600000
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "KCOU age (min)",
+      "description": "Age of the latest KCOU observation in the separate weather database. Red at 60 minutes or more; no observations are shown explicitly. Weather may be delayed independently of thermostat collection.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-dummy-postgres"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 50,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-dummy-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE WHEN max(observed_at) IS NULL THEN -1\n            ELSE round(extract(epoch FROM now() - max(observed_at)) / 60, 0)\n       END AS \"Minutes since KCOU observation\"\nFROM outdoor_temps WHERE station_id = 'KCOU';"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "No observations",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         }
       }
     },
@@ -736,10 +973,10 @@
       "title": "Problems during the selected time range",
       "collapsed": false,
       "gridPos": {
-        "h": 1,
-        "w": 24,
         "x": 0,
-        "y": 35
+        "y": 58,
+        "w": 24,
+        "h": 1
       },
       "panels": []
     },
@@ -753,10 +990,10 @@
         "uid": "${ds}"
       },
       "gridPos": {
-        "h": 9,
-        "w": 24,
         "x": 0,
-        "y": 36
+        "y": 59,
+        "w": 24,
+        "h": 9
       },
       "targets": [
         {
@@ -919,10 +1156,10 @@
       "title": "Each unit: room vs. setpoint (open after picking a few units)",
       "collapsed": true,
       "gridPos": {
-        "h": 1,
-        "w": 24,
         "x": 0,
-        "y": 45
+        "y": 68,
+        "w": 24,
+        "h": 1
       },
       "panels": [
         {
@@ -1063,10 +1300,10 @@
       "title": "Raw readings and Excel export",
       "collapsed": true,
       "gridPos": {
-        "h": 1,
-        "w": 24,
         "x": 0,
-        "y": 46
+        "y": 69,
+        "w": 24,
+        "h": 1
       },
       "panels": [
         {
