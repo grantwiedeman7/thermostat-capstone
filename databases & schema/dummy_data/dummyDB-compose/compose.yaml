@@ -49,6 +49,20 @@ services:
       retries: 20
       start_period: 10s
 
+  weather:
+    build: ../../weather
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DUMMY_DB_NAME:-thermostat_capstone_dummy}
+      DB_USER: ${DUMMY_DB_USER:-capstone_dummy}
+      DB_PASSWORD: ${DUMMY_DB_PASSWORD:?Set DUMMY_DB_PASSWORD in .env}
+      FETCH_INTERVAL_MINUTES: 15
+    restart: unless-stopped
+
 volumes:
   dummy_pgdata:
   dummy_grafana_data:
