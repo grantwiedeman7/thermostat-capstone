@@ -1,0 +1,5 @@
+# Shell scripts run inside Linux containers: they must keep LF line endings even when
+# the repo is cloned on Windows (CRLF breaks them with "/bin/sh^M: bad interpreter").
+*.sh text eol=lf
+# Spreadsheets are binary.
+*.xlsx binary

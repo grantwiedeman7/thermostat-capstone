@@ -11,9 +11,9 @@ from pathlib import Path
 import random
 import signal
 import sqlite3
-import signal
 import threading
 import time
+import zlib
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -35,30 +35,40 @@ def utc_now():
 
 
 def load_config(path):
-    config = json.loads(Path(path).read_text(encoding="utf-8"))
+    return validate_config(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def validate_config(config, allow_empty=False, require_url=True):
+    """Check a whole inventory. The Excel reader (inventory.py) passes
+    allow_empty/require_url=False because pending rows may have no IP yet."""
+    if not isinstance(config, dict):
+        raise ValueError("inventory root must be an object")
     devices = config.get("devices")
-    if not isinstance(devices, list) or not devices:
+    if not isinstance(devices, list) or (not devices and not allow_empty):
         raise ValueError("devices must be a nonempty list")
     ids, urls, ips = set(), set(), set()
     for d in devices:
         if not isinstance(d, dict):
             raise ValueError("device must be an object")
-        for key in ("thermostat_id", "building", "url"):
+        for key in ("thermostat_id", "building") + (("url",) if require_url else ()):
             if not isinstance(d.get(key), str) or not d[key].strip():
                 raise ValueError(f"device needs {key}")
         if not isinstance(d.get("active", True), bool):
             raise ValueError("active must be boolean")
         if d.get("unit") is not None and not isinstance(d["unit"], str):
             raise ValueError("unit must be text or null")
-        u = urlsplit(d["url"])
-        if (u.scheme not in ("http", "https") or not u.hostname or
-                u.path != "/query/info" or u.query or u.fragment or
-                u.username or u.password):
-            raise ValueError(f"invalid approved URL for {d['thermostat_id']}")
-        if d["thermostat_id"] in ids or d["url"] in urls:
+        if d.get("url") is not None:
+            u = urlsplit(d["url"])
+            if (u.scheme not in ("http", "https") or not u.hostname or
+                    u.path != "/query/info" or u.query or u.fragment or
+                    u.username or u.password):
+                raise ValueError(f"invalid approved URL for {d['thermostat_id']}")
+            if d["url"] in urls:
+                raise ValueError("duplicate thermostat ID or endpoint")
+            urls.add(d["url"])
+        if d["thermostat_id"] in ids:
             raise ValueError("duplicate thermostat ID or endpoint")
         ids.add(d["thermostat_id"])
-        urls.add(d["url"])
         ip = d.get("ip_address")
         if ip is not None:
             ipaddress.ip_address(ip)
@@ -321,8 +331,19 @@ def ingest_event(cursor, e):
          e["observed_at"] if name else None, 0 if name else 1, e["outcome"], e.get("error")))
 
 
+# Facts from each thermostat's GET / (model, firmware, api_ver, type), filled by info_loop.
+DEVICE_INFO = {}
+
+
 def sync_inventory(cursor, devices):
+    cursor.execute("""SELECT column_name FROM information_schema.columns
+                      WHERE table_schema='public' AND table_name='thermostats'""")
+    columns = {row[0] for row in cursor.fetchall()}
     for d in devices:
+        if d.get("ip_address"):
+            # An IP moved to a different thermostat: free it from the old row first (ip_address is UNIQUE).
+            cursor.execute("UPDATE thermostats SET ip_address=NULL WHERE ip_address=%s AND thermostat_id<>%s",
+                           (d["ip_address"], d["thermostat_id"]))
         cursor.execute("""INSERT INTO thermostats(thermostat_id,name,building,unit,ip_address,active)
             VALUES(%s,%s,%s,%s,%s,%s)
             ON CONFLICT(thermostat_id) DO UPDATE SET
@@ -331,6 +352,24 @@ def sync_inventory(cursor, devices):
               IS DISTINCT FROM (EXCLUDED.building,EXCLUDED.unit,EXCLUDED.ip_address,EXCLUDED.active)""",
             (d["thermostat_id"], d.get("inventory_name", d["thermostat_id"]), d["building"],
              d.get("unit"), d.get("ip_address"), d.get("active", True)))
+        # Optional columns: only written when the database has them (added by 03-pipeline-extras.sh).
+        extra = {k: d.get(k) for k in ("status", "mac_address") if k in columns}
+        extra.update({k: v for k, v in DEVICE_INFO.get(d["thermostat_id"], {}).items()
+                      if k in columns and v is not None})
+        if extra:
+            names = list(extra)
+            cursor.execute(
+                f"UPDATE thermostats SET {','.join(f'{n}=%s' for n in names)} WHERE thermostat_id=%s "
+                f"AND ({','.join(names)}) IS DISTINCT FROM ({','.join(['%s'] * len(names))})"
+                if len(names) > 1 else
+                f"UPDATE thermostats SET {names[0]}=%s WHERE thermostat_id=%s AND {names[0]} IS DISTINCT FROM %s",
+                (*extra.values(), d["thermostat_id"], *extra.values()))
+    # Anything no longer in the inventory file stops counting as active (its history stays).
+    listed = [d["thermostat_id"] for d in devices]
+    cursor.execute("UPDATE thermostats SET active=false WHERE active AND NOT (thermostat_id = ANY(%s))", (listed,))
+    if "status" in columns:
+        cursor.execute("""UPDATE thermostats SET status='removed'
+                          WHERE NOT (thermostat_id = ANY(%s)) AND status IS DISTINCT FROM 'removed'""", (listed,))
 
 
 def replay_batch(spool, config, force_sync=False):
@@ -380,7 +419,7 @@ async def replay_loop(spool, config, stop):
     last_inventory_sync = 0
     while not stop.is_set():
         try:
-            sync_due = time.monotonic() - last_inventory_sync >= 60
+            sync_due = time.monotonic() - last_inventory_sync >= 60 or config.pop("sync_now", False)
             n = await asyncio.to_thread(replay_batch, spool, config, sync_due)
             if sync_due:
                 last_inventory_sync = time.monotonic()
@@ -449,10 +488,15 @@ async def poll_slot(client, semaphore, spool, config, device, scheduled_at):
     return outcome
 
 
-async def device_loop(client, semaphore, spool, config, device, index, count, stop, base, wall_base, once=False):
+async def device_loop(client, semaphore, spool, config, device, index, count, stop, base, wall_base, once=False,
+                      offset=None):
     interval = config["interval_seconds"]
-    offset = 0 if once else index * interval / count
     slot = 0
+    if offset is None:
+        offset = 0 if once else index * interval / count
+    else:
+        # Added by an inventory reload: join the shared schedule at the next free slot.
+        slot = max(0, math.ceil((time.monotonic() - base - offset) / interval))
     while not stop.is_set():
         target = base + offset + slot * interval
         try:
@@ -478,7 +522,138 @@ async def device_loop(client, semaphore, spool, config, device, index, count, st
             slot += 1
 
 
-async def run(config, spool, once=False):
+async def fetch_device_info(client, device, config):
+    """One GET / per device: {"api_ver":7,"type":"residential","model":"T2000","firmware":"5.65"}."""
+    root = device["url"][:-len("/query/info")] + "/"
+    total = config["request_timeout_seconds"]
+    async with asyncio.timeout(total):
+        response = await client.get(root, timeout=httpx.Timeout(connect=config["connect_timeout_seconds"],
+                                                                  read=total, write=total, pool=total))
+    if response.status_code != 200 or len(response.content) > MAX_BODY:
+        raise ValueError(f"GET / returned HTTP {response.status_code}")
+    body = response.json()
+    if not isinstance(body, dict):
+        raise ValueError("GET / did not return an object")
+    text = lambda v: str(v)[:64] if isinstance(v, (str, int, float)) and not isinstance(v, bool) else None
+    return {"model": text(body.get("model")), "firmware": text(body.get("firmware")),
+            "device_type": text(body.get("type")),
+            "api_ver": body["api_ver"] if type(body.get("api_ver")) is int else None}
+
+
+async def info_loop(client, semaphore, config, stop, retry_seconds=600):
+    """Fill model/firmware once per device (and again after its IP changes)."""
+    last_try = {}
+    while not stop.is_set():
+        for d in [d for d in config["devices"] if d.get("active", True) and d.get("url")]:
+            key = (d["thermostat_id"], d["url"])
+            known = DEVICE_INFO.get(d["thermostat_id"])
+            if (known and known.get("_url") == d["url"]) or time.monotonic() - last_try.get(key, -1e9) < retry_seconds:
+                continue
+            last_try[key] = time.monotonic()
+            try:
+                async with semaphore:
+                    info = await fetch_device_info(client, d, config)
+                DEVICE_INFO[d["thermostat_id"]] = {**info, "_url": d["url"]}
+                config["sync_now"] = True
+                LOG.info("device_info device=%s model=%s firmware=%s", d["thermostat_id"], info["model"], info["firmware"])
+            except Exception as exc:  # optional data; never disturbs polling
+                LOG.info("device_info_unavailable device=%s error=%s", d["thermostat_id"], type(exc).__name__)
+        try:
+            await asyncio.wait_for(stop.wait(), 30)
+        except asyncio.TimeoutError:
+            pass
+
+
+def inventory_signature(path):
+    try:
+        stat = Path(path).stat()
+        return (str(path), stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return None
+
+
+async def inventory_watch_loop(inventory_dir, config, poller, stop, reload_seconds):
+    """Every reload_seconds, re-read the inventory if the file changed. A file that
+    can't be read (e.g. Excel mid-save) is logged and the last good list is kept."""
+    from inventory import InventoryError, find_inventory, read_inventory, summary_line
+    last = inventory_signature(find_inventory(inventory_dir))
+    failed = None
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), reload_seconds)
+            break
+        except asyncio.TimeoutError:
+            pass
+        path = find_inventory(inventory_dir)
+        signature = inventory_signature(path)
+        if signature == last or signature is None:
+            if signature is None and last is not None and failed != "missing":
+                LOG.error("inventory_missing path=%s keeping_last_good=%d", path, len(poller.tasks))
+                failed = "missing"
+            continue
+        try:
+            new_config, problems = await asyncio.to_thread(read_inventory, path)
+        except InventoryError as exc:
+            if failed != signature:
+                LOG.error("inventory_reload_failed reason=%s keeping_last_good=%d", exc, len(poller.tasks))
+                failed = signature
+            continue
+        last, failed = signature, None
+        for problem in problems:
+            LOG.warning("inventory_row_skipped %s", problem)
+        poller.apply(new_config)
+        LOG.info("inventory_reloaded %s", summary_line(new_config))
+
+
+class Poller:
+    """Owns one polling task per active device and swaps them when the inventory changes."""
+    def __init__(self, client, semaphore, spool, config, stop, base, wall_base, once):
+        self.client, self.semaphore, self.spool, self.config = client, semaphore, spool, config
+        self.stop, self.base, self.wall_base, self.once = stop, base, wall_base, once
+        self.tasks = {}  # thermostat_id -> (task, device stop event, url)
+
+    def _spawn(self, device, index=0, count=1, offset=None):
+        event = asyncio.Event()
+        task = asyncio.create_task(device_loop(self.client, self.semaphore, self.spool, self.config, device,
+                                               index, count, event, self.base, self.wall_base, self.once, offset))
+        self.tasks[device["thermostat_id"]] = (task, event, device["url"])
+
+    def start(self):
+        active = [d for d in self.config["devices"] if d.get("active", True) and d.get("url")]
+        for i, d in enumerate(active):
+            self._spawn(d, i, len(active))
+
+    def apply(self, new_config):
+        wanted = {d["thermostat_id"]: d for d in new_config["devices"] if d.get("active", True) and d.get("url")}
+        removed = [i for i in self.tasks if i not in wanted]
+        changed = [i for i in self.tasks if i in wanted and wanted[i]["url"] != self.tasks[i][2]]
+        added = [i for i in wanted if i not in self.tasks]
+        for identity in removed + changed:
+            self.tasks.pop(identity)[1].set()  # finishes any poll in flight, then stops
+        interval = self.config["interval_seconds"]
+        for identity in changed + added:
+            offset = (zlib.crc32(identity.encode()) % 10000) / 10000 * interval
+            self._spawn(wanted[identity], offset=offset)
+        self.config["devices"] = new_config["devices"]
+        self.config["counts"] = new_config.get("counts")
+        self.config["sync_now"] = True
+        if removed or changed or added:
+            LOG.info("inventory_change added=%s removed=%s ip_changed=%s polling=%d",
+                     ",".join(added) or "-", ",".join(removed) or "-", ",".join(changed) or "-", len(self.tasks))
+
+    async def shutdown(self, grace):
+        for _, event, _ in self.tasks.values():
+            event.set()
+        tasks = [t for t, _, _ in self.tasks.values()]
+        try:
+            await asyncio.wait_for(asyncio.gather(*tasks), grace)
+        except asyncio.TimeoutError:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def run(config, spool, once=False, inventory_dir=None, reload_seconds=30):
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -487,7 +662,6 @@ async def run(config, spool, once=False):
         except (NotImplementedError, RuntimeError):
             signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
     semaphore = asyncio.Semaphore(config["max_workers"])
-    active = [d for d in config["devices"] if d.get("active", True)]
     interval = config["interval_seconds"]
     wall_base = time.time() if once else (math.floor(time.time() / interval) + 1) * interval
     base = time.monotonic() + (wall_base - time.time())
@@ -495,20 +669,21 @@ async def run(config, spool, once=False):
                                  limits=httpx.Limits(max_connections=config["max_workers"])) as client:
         replay = asyncio.create_task(replay_loop(spool, config, stop))
         heartbeat = asyncio.create_task(heartbeat_loop(spool, stop))
-        tasks = [asyncio.create_task(device_loop(client, semaphore, spool, config, d, i, len(active), stop,
-                                                 base, wall_base, once))
-                 for i, d in enumerate(active)]
+        poller = Poller(client, semaphore, spool, config, stop, base, wall_base, once)
+        poller.start()
+        helpers = []
+        if not once:
+            helpers.append(asyncio.create_task(info_loop(client, semaphore, config, stop)))
+            if inventory_dir is not None:
+                helpers.append(asyncio.create_task(
+                    inventory_watch_loop(inventory_dir, config, poller, stop, reload_seconds)))
         if once:
-            await asyncio.gather(*tasks)
+            await asyncio.gather(*(t for t, _, _ in poller.tasks.values()))
             stop.set()
         else:
             await stop.wait()
-            try:
-                await asyncio.wait_for(asyncio.gather(*tasks), config["request_timeout_seconds"] + 2)
-            except asyncio.TimeoutError:
-                for task in tasks:
-                    task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
+            await poller.shutdown(config["request_timeout_seconds"] + 2)
+        await asyncio.gather(*helpers, return_exceptions=True)
         await replay
         await heartbeat
         if once:
@@ -523,13 +698,22 @@ def main():
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--spool", type=Path, default=Path("collector-spool.sqlite3"))
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--watch", action="store_true",
+                        help="re-read the inventory folder when the file changes")
+    parser.add_argument("--reload-seconds", type=float,
+                        default=float(os.getenv("INVENTORY_RELOAD_SECONDS", "30")))
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    config = load_config(args.config)
+    from inventory import read_inventory, summary_line
+    config, problems = read_inventory(args.config)
+    for problem in problems:
+        LOG.warning("inventory_row_skipped %s", problem)
+    LOG.info("inventory_loaded %s", summary_line(config))
     spool = Spool(args.spool)
     try:
-        asyncio.run(run(config, spool, args.once))
+        asyncio.run(run(config, spool, args.once, args.config.parent if args.watch else None,
+                        max(5.0, args.reload_seconds)))
     except KeyboardInterrupt:
         pass
     finally:

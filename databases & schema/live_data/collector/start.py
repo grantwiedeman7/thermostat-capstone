@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from urllib.parse import urlsplit
 
+from inventory import InventoryError, find_inventory, read_inventory, summary_line
 from reliability import load_config
 
 
@@ -21,6 +22,30 @@ def validate_live_inventory(path, environment=os.environ):
         raise ValueError("Real polling is disabled; set ENABLE_REAL_POLLING only after approving the inventory")
     if not Path(path).is_file():
         raise ValueError(f"Approved inventory file is missing: {path}")
+    if Path(path).suffix.lower() == ".xlsx":
+        config = validate_excel_inventory(path)
+    else:
+        config = validate_json_inventory(path)
+    for key in ("PGHOST", "PGDATABASE", "PGUSER", "PGPASSWORD"):
+        value = environment.get(key, "")
+        if not value or value.startswith("replace_with_"):
+            raise ValueError(f"Set {key} to an approved database value")
+    return config
+
+
+def validate_excel_inventory(path):
+    """General Services' sheet. Each row's status is its approval: only 'active'
+    rows are polled, and bad rows are skipped (reported in config['problems'])."""
+    try:
+        config, problems = read_inventory(path)
+    except InventoryError as exc:
+        raise ValueError(str(exc)) from exc
+    config["problems"] = problems
+    return config
+
+
+def validate_json_inventory(path):
+    """Ted's original devices.json gate, unchanged."""
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise ValueError("Inventory root must be a JSON object")
@@ -48,11 +73,34 @@ def validate_live_inventory(path, environment=os.environ):
         if (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local
                 or any(ip in network for network in DOCUMENTATION_NETWORKS)):
             raise ValueError(f"Non-device address is not approved for {identity}")
-    for key in ("PGHOST", "PGDATABASE", "PGUSER", "PGPASSWORD"):
-        value = environment.get(key, "")
-        if not value or value.startswith("replace_with_"):
-            raise ValueError(f"Set {key} to an approved database value")
+    config["problems"] = []
+    for device in config["devices"]:
+        device.setdefault("status", "active" if device.get("active", True) else "pending")
+    config["source"] = str(path)
+    config["counts"] = {"active": len(active), "pending": len(config["devices"]) - len(active),
+                        "retired": 0, "untracked": 0, "skipped": 0}
     return config
+
+
+def inventory_report(path, environment=os.environ):
+    """Plain-language check of the sheet for General Services. Never contacts a thermostat."""
+    try:
+        config, problems = read_inventory(path)
+    except InventoryError as exc:
+        return f"Inventory could NOT be read: {exc}\nThe running collector keeps using its last good list."
+    lines = [f"File: {Path(path).name}", summary_line(config).replace("inventory ", "", 1), ""]
+    for status in ("active", "pending", "retired"):
+        rows = [d for d in config["devices"] if d.get("status") == status]
+        if rows:
+            lines.append(f"{status.upper()} ({len(rows)})")
+            lines += [f"  {d['thermostat_id']:<14} {d['building']:<12} room {d.get('unit') or '-':<8} "
+                      f"{d.get('ip_address') or '-'}" for d in rows]
+    lines.append("")
+    lines += (["Rows skipped (fix these in the sheet):"] + [f"  {p}" for p in problems]) if problems \
+        else ["No problems found."]
+    if environment.get("ENABLE_REAL_POLLING") != APPROVAL_VALUE:
+        lines.append("Note: ENABLE_REAL_POLLING is off in .env, so nothing is polled yet.")
+    return "\n".join(lines)
 
 
 def approved_active_devices(path, environment=os.environ):
@@ -65,9 +113,17 @@ def approved_active_devices(path, environment=os.environ):
             "building": device["building"],
             "unit": device.get("unit"),
             "ip_address": device["ip_address"],
+            "status": device.get("status", "active"),
         }
         for device in config["devices"] if device.get("active", True)
     ]
+
+
+def testable_devices(path, environment=os.environ):
+    """Active and pending devices with an IP: the only addresses the test command may contact."""
+    config = validate_live_inventory(path, environment)
+    return config, [d for d in config["devices"]
+                    if d.get("status", "active") in ("active", "pending") and d.get("url")]
 
 
 def select_device(devices, selection):
@@ -84,8 +140,11 @@ def select_device(devices, selection):
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
-    path = "/inventory/devices.json"
+    path = str(find_inventory())
     try:
+        if args == ["--check"]:
+            print(inventory_report(path))
+            return 0
         if args == ["--list"]:
             print(json.dumps({"devices": approved_active_devices(path)}))
             return 0
@@ -94,15 +153,17 @@ def main(argv=None):
             print(selected["thermostat_id"])
             return 0
         if args:
-            raise ValueError("Use --list, --select VALUE, or no arguments to start collection")
+            raise ValueError("Use --check, --list, --select VALUE, or no arguments to start collection")
         config = validate_live_inventory(path)
     except (ValueError, OSError, json.JSONDecodeError) as exc:
         print(f"Collector approval check failed: {exc}", file=sys.stderr, flush=True)
         return 78
-    print(f"Approved inventory loaded: {len(config['devices'])} devices, "
-          f"{sum(device.get('active', True) for device in config['devices'])} active", flush=True)
-    os.execv(sys.executable, [sys.executable, "-u", "/app/reliability.py",
-                              "--config", path, "--spool", "/state/collector-spool.sqlite3"])
+    for problem in config.get("problems", []):
+        print(f"Skipped inventory row: {problem}", flush=True)
+    print(f"Approved inventory loaded from {Path(path).name}: {len(config['devices'])} devices, "
+          f"{sum(1 for d in config['devices'] if d.get('active', True) and d.get('url'))} active", flush=True)
+    os.execv(sys.executable, [sys.executable, "-u", "/app/reliability.py", "--config", path,
+                              "--spool", "/state/collector-spool.sqlite3", "--watch"])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 .env
 **/.env
 inventory/devices.json
+inventory/*.xlsx
 *.sqlite
 **/*.sqlite
 *.sqlite-*

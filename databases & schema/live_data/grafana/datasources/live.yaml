@@ -1,0 +1,24 @@
+apiVersion: 1
+
+# The live database in this same Docker setup (service "db").
+# grafana_reader is created by database/init/03-pipeline-extras.sh.
+datasources:
+  - name: Live Thermostats
+    uid: thermostat-live
+    type: postgres
+    access: proxy
+    url: db:5432
+    user: grafana_reader
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD
+    jsonData:
+      database: $LIVE_DB_NAME
+      sslmode: disable
+      postgresVersion: 1800
+      timescaledb: false
+      timeInterval: 1m
+      maxOpenConns: 10
+      maxIdleConns: 2
+      connMaxLifetime: 14400
+    isDefault: true
+    editable: false

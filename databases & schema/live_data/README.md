@@ -1,6 +1,12 @@
 # Live thermostat collector
 
-This project is for collecting approved Venstar T2000 `GET /query/info` responses from a laptop about once per minute. It stores readings in PostgreSQL and keeps a local disk queue if database writes are temporarily unavailable. The example inventory is fictional and **cannot start polling**. No Grafana or mock thermostat is included.
+This project is for collecting approved Venstar T2000 `GET /query/info` responses from a laptop about once per minute. It stores readings in PostgreSQL and keeps a local disk queue if database writes are temporarily unavailable. The example inventory is fictional and **cannot start polling**. No mock thermostat is included.
+
+**Full pipeline (branch `grant-full-pipeline`):** this folder now also starts the KCOU weather service and Grafana (Home and Unit Detail at http://localhost:3000). The thermostat list can be General Services' Excel sheet `inventory/thermostats.xlsx`, which the collector re-reads every 30 seconds; `devices.json` still works when no sheet is present. Start with:
+
+- `docs/collector-explained.md`: what the collector does, in one page
+- `docs/general-services-guide.md`: adding and changing thermostats in the sheet
+- `docs/lab-day-runbook.md`: step-by-step setup on the lab computer
 
 After cloning the repository, open PowerShell in this folder (the one containing `compose.yaml`). Run the commands below from there; the folder's location on your laptop may differ. Docker Desktop supplies Python and PostgreSQL inside containers; neither needs a separate laptop installation.
 

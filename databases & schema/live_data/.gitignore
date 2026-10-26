@@ -1,5 +1,9 @@
 .env
 inventory/devices.json
+# General Services' working sheet and IT exports hold real IPs and MAC addresses.
+inventory/*.xlsx
+!inventory/thermostats.example.xlsx
+inventory/~$*
 __pycache__/
 *.py[cod]
 *.sqlite

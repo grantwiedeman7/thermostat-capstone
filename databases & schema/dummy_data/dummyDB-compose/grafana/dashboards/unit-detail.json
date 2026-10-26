@@ -60,6 +60,22 @@
         "options": []
       },
       {
+        "type": "datasource",
+        "name": "wx",
+        "label": "Weather data",
+        "query": "grafana-postgresql-datasource",
+        "current": {
+          "text": "Thermostat Dummy PostgreSQL",
+          "value": "thermostat-dummy-postgres"
+        },
+        "hide": 0,
+        "refresh": 1,
+        "includeAll": false,
+        "multi": false,
+        "regex": "",
+        "options": []
+      },
+      {
         "type": "query",
         "name": "thermostat",
         "label": "Thermostat",
@@ -123,7 +139,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n)\nSELECT count(*) FILTER (WHERE status <> 'OK') AS \"Units with issues\" FROM status;"
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE COALESCE((to_jsonb(t)->>'active')::boolean, true)\n)\nSELECT count(*) FILTER (WHERE status <> 'OK') AS \"Units with issues\" FROM status;"
         }
       ],
       "fieldConfig": {
@@ -186,7 +202,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n)\nSELECT count(*) FILTER (WHERE status = 'OK') AS \"Units OK\" FROM status;"
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE COALESCE((to_jsonb(t)->>'active')::boolean, true)\n)\nSELECT count(*) FILTER (WHERE status = 'OK') AS \"Units OK\" FROM status;"
         }
       ],
       "fieldConfig": {
@@ -245,7 +261,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n)\nSELECT count(*) FILTER (WHERE state IN (1, 2) AND status NOT LIKE 'Not reporting%') AS \"Heating or cooling now\" FROM status;"
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE COALESCE((to_jsonb(t)->>'active')::boolean, true)\n)\nSELECT count(*) FILTER (WHERE state IN (1, 2) AND status NOT LIKE 'Not reporting%') AS \"Heating or cooling now\" FROM status;"
         }
       ],
       "fieldConfig": {
@@ -304,7 +320,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n)\nSELECT round(avg(spacetemp) FILTER (WHERE recorded_at > now() - interval '5 minutes'), 1) AS \"Average room °F\" FROM status;"
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE COALESCE((to_jsonb(t)->>'active')::boolean, true)\n)\nSELECT round(avg(spacetemp) FILTER (WHERE recorded_at > now() - interval '5 minutes'), 1) AS \"Average room °F\" FROM status;"
         }
       ],
       "fieldConfig": {
@@ -365,7 +381,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n)\nSELECT\n  name        AS \"Thermostat\",\n  building    AS \"Building\",\n  status      AS \"Status\",\n  spacetemp   AS \"Room °F\",\n  heattemp    AS \"Heat setpoint\",\n  cooltemp    AS \"Cool setpoint\",\n  mode        AS \"Mode\",\n  state       AS \"Doing\",\n  recorded_at AS \"Last reading\"\nFROM status\nORDER BY (status = 'OK'), thermostat_id;"
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60°F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78°F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '°F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '°F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE COALESCE((to_jsonb(t)->>'active')::boolean, true)\n)\nSELECT\n  name        AS \"Thermostat\",\n  building    AS \"Building\",\n  status      AS \"Status\",\n  spacetemp   AS \"Room °F\",\n  heattemp    AS \"Heat setpoint\",\n  cooltemp    AS \"Cool setpoint\",\n  mode        AS \"Mode\",\n  state       AS \"Doing\",\n  recorded_at AS \"Last reading\"\nFROM status\nORDER BY (status = 'OK'), thermostat_id;"
         }
       ],
       "fieldConfig": {
@@ -834,7 +850,7 @@
           "refId": "B",
           "datasource": {
             "type": "grafana-postgresql-datasource",
-            "uid": "thermostat-dummy-postgres"
+            "uid": "${wx}"
           },
           "editorMode": "code",
           "format": "time_series",
@@ -895,7 +911,7 @@
       "description": "Age of the latest KCOU observation in the separate weather database. Red at 60 minutes or more; no observations are shown explicitly. Weather may be delayed independently of thermostat collection.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
-        "uid": "thermostat-dummy-postgres"
+        "uid": "${wx}"
       },
       "gridPos": {
         "x": 18,
@@ -908,7 +924,7 @@
           "refId": "A",
           "datasource": {
             "type": "grafana-postgresql-datasource",
-            "uid": "thermostat-dummy-postgres"
+            "uid": "${wx}"
           },
           "editorMode": "code",
           "format": "table",
