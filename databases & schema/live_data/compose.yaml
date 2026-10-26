@@ -1,0 +1,49 @@
+name: thermostat-live-collector
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-thermostat_live}
+      POSTGRES_USER: ${POSTGRES_USER:-database_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      COLLECTOR_WRITER_USER: ${COLLECTOR_WRITER_USER:-collector_writer}
+      COLLECTOR_WRITER_PASSWORD: ${COLLECTOR_WRITER_PASSWORD:?Set COLLECTOR_WRITER_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${LOCAL_DB_PORT:-5435}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
+      - ./database/migration.sql:/docker-entrypoint-initdb.d/01-migration.sql:ro
+      - ./database/init/02-writer.sh:/docker-entrypoint-initdb.d/02-writer.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  collector:
+    build:
+      context: .
+      dockerfile: collector/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENABLE_REAL_POLLING: ${ENABLE_REAL_POLLING:-NO}
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB:-thermostat_live}
+      PGUSER: ${COLLECTOR_WRITER_USER:-collector_writer}
+      PGPASSWORD: ${COLLECTOR_WRITER_PASSWORD:?Set COLLECTOR_WRITER_PASSWORD in .env}
+    volumes:
+      - ./inventory:/inventory:ro
+      - collector_spool:/state
+    stop_grace_period: 45s
+
+volumes:
+  pgdata:
+  collector_spool:
+
