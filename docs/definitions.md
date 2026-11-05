@@ -1,0 +1,1 @@
+- A unit's score is the median of its event scores, so one unusual event (like a door left open) doesn't skew it.
