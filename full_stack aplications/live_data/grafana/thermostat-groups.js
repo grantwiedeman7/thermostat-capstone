@@ -95,7 +95,9 @@
     } catch (error) { status.textContent = error.message; }
   }
   function attach() {
-    if (!/^\/d\/unit-detail(?:\/|$)/.test(location.pathname) || document.querySelector('[data-thermostat-groups]')) return;
+    // The configured home dashboard is also served at / before dashboard navigation.
+    const isThermostatDashboard = location.pathname === '/' || /^\/d\/(?:unit-detail|default-home-dashboard)(?:\/|$)/.test(location.pathname);
+    if (!isThermostatDashboard || document.querySelector('[data-thermostat-groups]')) return;
     const main = document.querySelector('main');
     if (!main || !main.querySelector('[role="combobox"]')) return;
     const bar = make('div'); bar.dataset.thermostatGroups = 'true';
