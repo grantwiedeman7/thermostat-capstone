@@ -1004,7 +1004,7 @@
     {
       "type": "row",
       "id": 10,
-      "title": "Problems during the selected time range",
+      "title": "Summary for the selected time range",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -1017,8 +1017,8 @@
     {
       "type": "table",
       "id": 11,
-      "title": "Issue history by unit",
-      "description": "Counts over the selected time range. Readings arrive about once a minute, so counts of readings are roughly minutes.\n\nMissed readings = minutes in the range minus readings received.",
+      "title": "Thermostat data and operating summary",
+      "description": "Counts over the selected time range. Readings arrive about once a minute, so counts of readings are roughly minutes.\n\nMissing readings = minutes in the range minus readings received.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "thermostat-live"
@@ -1039,7 +1039,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\n  t.name AS \"Thermostat\",\n  count(r.recorded_at) AS \"Readings\",\n  greatest(\n    round(extract(epoch FROM ($__timeTo()::timestamptz - $__timeFrom()::timestamptz)) / 60)\n      - count(r.recorded_at),\n    0) AS \"Missed readings\",\n  count(*) FILTER (WHERE r.mode = 0 AND (r.spacetemp < 60 OR r.spacetemp > 78))\n    AS \"Off & out of range (min)\",\n  count(*) FILTER (WHERE (r.state = 1 AND r.heattemp - r.spacetemp > 4)\n                      OR (r.state = 2 AND r.spacetemp - r.cooltemp > 4))\n    AS \"Far from setpoint (min)\",\n  count(*) FILTER (WHERE r.state IN (3, 4)) AS \"Lockout/error (min)\",\n  count(*) FILTER (WHERE r.state IN (1, 2)) AS \"Running (min)\",\n  round(avg(r.spacetemp), 1) AS \"Avg room \u00b0F\",\n  min(r.spacetemp) AS \"Min room \u00b0F\",\n  max(r.spacetemp) AS \"Max room \u00b0F\"\nFROM thermostats t\nLEFT JOIN thermostat_readings r\n  ON r.thermostat_id = t.thermostat_id AND $__timeFilter(r.recorded_at)\nWHERE ('__all' IN (${group_ids:sqlstring}) OR t.thermostat_id IN (${group_ids:sqlstring})) AND ('__group' IN (${thermostat:sqlstring}) OR t.thermostat_id IN (${thermostat:sqlstring}))\nGROUP BY t.thermostat_id, t.name\nORDER BY t.thermostat_id;"
+          "rawSql": "SELECT\n  t.name AS \"Thermostat\",\n  count(r.recorded_at) AS \"Readings\",\n  greatest(\n    round(extract(epoch FROM ($__timeTo()::timestamptz - $__timeFrom()::timestamptz)) / 60)\n      - count(r.recorded_at),\n    0) AS \"Missing readings\",\n  count(*) FILTER (WHERE r.mode = 0 AND (r.spacetemp < 60 OR r.spacetemp > 78))\n    AS \"Off & out of range (min)\",\n  count(*) FILTER (WHERE (r.state = 1 AND r.heattemp - r.spacetemp > 4)\n                      OR (r.state = 2 AND r.spacetemp - r.cooltemp > 4))\n    AS \"Far from setpoint (min)\",\n  count(*) FILTER (WHERE r.state IN (3, 4)) AS \"Lockout/error (min)\",\n  count(*) FILTER (WHERE r.state IN (1, 2)) AS \"Running (min)\",\n  round(avg(r.spacetemp), 1) AS \"Avg room \u00b0F\",\n  min(r.spacetemp) AS \"Min room \u00b0F\",\n  max(r.spacetemp) AS \"Max room \u00b0F\"\nFROM thermostats t\nLEFT JOIN thermostat_readings r\n  ON r.thermostat_id = t.thermostat_id AND $__timeFilter(r.recorded_at)\nWHERE ('__all' IN (${group_ids:sqlstring}) OR t.thermostat_id IN (${group_ids:sqlstring})) AND ('__group' IN (${thermostat:sqlstring}) OR t.thermostat_id IN (${thermostat:sqlstring}))\nGROUP BY t.thermostat_id, t.name\nORDER BY t.thermostat_id;"
         }
       ],
       "fieldConfig": {
