@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Review approvals</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <main class="container">
+        <section class="card">
+            <h1>Review these proposals</h1>
+            <p>Check the exact changes below. Approval saves the selected MAC-to-unit pairings and leaves collection paused.</p>
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Action</th>
+                            <th scope="col">Unit ID</th>
+                            <th scope="col">API name</th>
+                            <th scope="col">MAC</th>
+                            <th scope="col">IP</th>
+                            <th scope="col">AP name</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for change in changes %}
+                        <tr>
+                            <td>{{ change.action }}</td>
+                            <td>{{ change.thermostat_id }}</td>
+                            <td>{{ change.api_name }}</td>
+                            <td>{{ change.mac_address }}</td>
+                            <td>{{ change.ip_address }}</td>
+                            <td>{{ change.apname }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <form method="post" action="{{ url_for('approve') }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <label for="confirmation">Type APPROVE to confirm</label>
+                <input id="confirmation" name="confirmation" autocomplete="off" required>
+                <button type="submit">Confirm approval</button>
+            </form>
+            <p><a href="{{ url_for('index') }}">Cancel and return</a></p>
+        </section>
+    </main>
+</body>
+</html>

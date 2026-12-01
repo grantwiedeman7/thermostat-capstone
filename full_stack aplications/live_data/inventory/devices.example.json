@@ -1,0 +1,32 @@
+{
+  "approved_for_polling": false,
+  "interval_seconds": 60,
+  "max_workers": 24,
+  "request_timeout_seconds": 4,
+  "connect_timeout_seconds": 2,
+  "retry_delay_seconds": 0.25,
+  "spool_max_rows": 1200000,
+  "spool_max_bytes": 2147483648,
+  "replay_batch_size": 1000,
+  "devices": [],
+  "address_updates": {
+    "enabled": false,
+    "feed_url": "http://128.206.11.70/thermostats.json",
+    "refresh_seconds": 60,
+    "timeout_seconds": 4,
+    "max_bytes": 2097152,
+    "max_records": 2000,
+    "freshness_seconds": 2400,
+    "future_seconds": 120,
+    "address_max_age_seconds": 3600,
+    "retry_seconds": 30,
+    "retry_max_seconds": 300,
+    "event_max_rows": 10000,
+    "event_max_bytes": 8388608,
+    "event_retention_days": 30,
+    "event_history_rows": 50000,
+    "allowed_networks": [
+      "192.168.0.0/16"
+    ]
+  }
+}

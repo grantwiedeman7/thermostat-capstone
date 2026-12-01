@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thermostat collector V3</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='main.js') }}" defer></script>
+</head>
+<body>
+    <main class="container">
+        <header class="page-header">
+            <h1>Thermostat collector V3</h1>
+            <p>Check candidate devices, approve verified thermostat identities, and control collection.</p>
+        </header>
+
+        {% if message %}
+        <p class="message {{ 'error' if error else 'success' }}" role="alert">{{ message }}</p>
+        {% endif %}
+
+        <section class="card" aria-labelledby="readiness-heading">
+            <h2 id="readiness-heading">1. Readiness</h2>
+            <div class="status-grid">
+                <p><strong>Database</strong><span>{{ health.db }}</span></p>
+                <p><strong>Data Collector</strong><span>{{ health.collector }}</span></p>
+            </div>
+            <p class="feed-status"><strong>Thermostat Address Feed:</strong> {{ progress.feed_status or 'Not checked yet' }} <span id="feed-spinner" class="spinner" role="status" aria-label="Checking thermostat address feed" hidden></span></p>
+            <form id="feed-check-form" method="post" action="{{ url_for('feed_check') }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button type="submit">Check Thermostat Address Feed</button>
+            </form>
+        </section>
+
+        <section class="card" aria-labelledby="verify-heading">
+            <h2 id="verify-heading">2. Verify Candidate Thermostats</h2>
+            <p>Check which thermostats are able to send data</p>
+            <p>This sends read-only <code>GET /query/info</code> requests. It does not store thermostat readings.</p>
+            <form method="post" action="{{ url_for('start_verify') }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button type="submit">Run verification</button>
+            </form>
+            <p id="progress" data-finished-at="{{ progress.finished_at or '' }}" aria-live="polite">
+                {{ progress.done or 0 }}/{{ progress.total or 0 }} — {{ progress.state or 'idle' }} {{ progress.error or '' }}
+            </p>
+        </section>
+
+        <section class="card" aria-labelledby="results-heading">
+            <h2 id="results-heading">3. Review and approve</h2>
+            <p>Only verified proposals can be selected. Collection must be paused before approval.</p>
+            <details class="results-disclosure"{% if preview_error %} open{% endif %}>
+                <summary>Verification results ({{ rows|length }})</summary>
+            <label for="search">Search results</label>
+            <input type="search" id="search" placeholder="API name, MAC, IP, AP, or status">
+            <form method="post" action="{{ url_for('preview') }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <div class="actions">
+                    <button type="button" id="select-all-verified"{% if not rows|selectattr('status', 'equalto', 'verified_proposal')|list %} disabled{% endif %}>Select all verified</button>
+                    <span id="selection-count" aria-live="polite">0 selected</span>
+                </div>
+                <p class="note">Select all includes verified results even when a search hides them. Review the full selection before approving.</p>
+                <div class="table-scroll">
+                    <table id="results-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Select</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">API name</th>
+                                <th scope="col">MAC</th>
+                                <th scope="col">IP</th>
+                                <th scope="col">AP name</th>
+                                <th scope="col">Failure reason</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in rows %}
+                            <tr class="result">
+                                <td>
+                                    {% if row.status == 'verified_proposal' %}
+                                    <input type="checkbox" name="mac" value="{{ row.mac_address }}" aria-label="Select {{ row.thermostat_id }}">
+                                    {% endif %}
+                                </td>
+                                <td>{{ row.status }}</td>
+                                <td>{{ row.api_name or '' }}</td>
+                                <td>{{ row.mac_address }}</td>
+                                <td>{{ row.ip_address }}</td>
+                                <td>{{ row.apname }}</td>
+                                <td>{{ row.detail or '' }}</td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="7">No verification results yet.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <button type="submit">Preview selected approvals</button>
+            </form>
+            </details>
+        </section>
+
+        <section class="card" aria-labelledby="collection-heading">
+            <h2 id="collection-heading">4. Collection</h2>
+            <p>Desired: {{ health.desired }}. Starting still requires the approved inventory and <code>.env</code> gate.</p>
+            <div class="actions">
+                <form method="post" action="{{ url_for('control', value='running') }}">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <button type="submit">Start or resume</button>
+                </form>
+                <form method="post" action="{{ url_for('control', value='paused') }}">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <button type="submit" class="secondary">Pause</button>
+                </form>
+            </div>
+            <p><a href="http://127.0.0.1:{{ grafana_port }}">Open Grafana to view readings</a></p>
+        </section>
+    </main>
+</body>
+</html>

@@ -1,0 +1,86 @@
+# Thermostat collector V3
+
+V3 is a separate local project. It collects approved Venstar `/query/info` readings into PostgreSQL, queues them in SQLite if PostgreSQL is unavailable, and shows data in Grafana. Its web UI manages candidate verification, approval, and collection. An API name can suggest a unit ID; it does **not** prove the physical room.
+
+## Files and data flow
+
+| Item | Purpose |
+| --- | --- |
+| `compose.yaml` | Starts V3 services with separate named volumes. |
+| `.env.example` | Safe template for ignored `.env`; replace all password placeholders. |
+| `inventory/devices.example.json` | Empty, unapproved template for ignored `inventory/devices.json`. |
+| `collector/` | Parser, candidate verifier, MAC/IP updater, SQLite queue, PostgreSQL replay, and paused supervisor. |
+| `ui/` | Local browser controls using an inventory bind mount and a persistent control volume. No Docker socket. |
+| `database/` | Schema, migrations, and writer account. |
+| `grafana/` | Dashboard and read-only database account. |
+| `weather/` | Separate weather collector and database. |
+
+The UI follows a familiar HTML/CSS/JavaScript layout. Edit `ui/templates/index.html` for the main page, `ui/templates/approval.html` for the approval preview, `ui/static/style.css` for the appearance, and `ui/static/main.js` for search and progress updates. `ui/app.py` is the Flask server that fills in live values and checks protected actions; `ui/logic.py` handles inventory and control files. The HTML templates need Flask to render their `{{ ... }}` values, so view them through the running UI rather than opening the files directly.
+
+### Edit the UI in VS Code while Docker runs
+
+The normal Compose setup copies UI files into its image. For quicker HTML, CSS, and JavaScript editing, switch **only the UI service** to the optional development mount once:
+
+```powershell
+docker compose -f compose.yaml -f compose.dev.yaml up -d --no-deps --build ui
+```
+
+Keep that terminal in the V3 folder. Edit the files under `ui/templates/` and `ui/static/` in VS Code, then refresh `http://127.0.0.1:8088` in your browser. Use Ctrl+F5 if the browser shows cached CSS or JavaScript. The development file [compose.dev.yaml](compose.dev.yaml) mounts only those UI files and enables template reload; it does not restart the collector or database. Python changes in `ui/app.py` or `ui/logic.py` still need `docker compose -f compose.yaml -f compose.dev.yaml up -d --no-deps --build ui` again. To return to the normal image-based UI, run `docker compose up -d --no-deps ui`.
+
+The approved inventory supplies the stable thermostat ID and expected API name. The collector requests `/query/info`, timestamps its observation, saves the result in its SQLite queue, then writes it to PostgreSQL. Grafana reads PostgreSQL. Tom's feed supplies MAC-to-IP snapshots. Candidate verification requests each candidate endpoint and proposes an ID from the API name. A name of `603`, JSON number `603`, or `603 Tara` proposes the same ID, `T603`; the actual reported name is saved as text in PostgreSQL. Other response fields, including room temperature, are still required. You must explicitly approve the MAC-to-ID pairing before collection can include it.
+
+## First startup in PowerShell
+
+Start Docker Desktop in Linux-container mode. Then:
+
+```powershell
+cd 'C:\Users\teddy\thermostat-live_data_collector\v3'
+Copy-Item .env.example .env
+Copy-Item inventory\devices.example.json inventory\devices.json
+notepad .env
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+```
+
+Set distinct strong passwords in `.env` before `up`. Keep `ENABLE_REAL_POLLING=NO` for first startup. The collector starts paused and the inventory contains no approved devices. V3 defaults are **UI 8088**, **Grafana 3004**, and **PostgreSQL 5438**, bound to `127.0.0.1`. An isolated Docker test used different ports; resolve any conflict with these defaults in `.env` on the laptop and rerun Compose.
+
+Open [the operator UI](http://127.0.0.1:8088). Its readiness section shows the database and collector state. Click **Check Thermostat Address Feed** to test feed access; a spinner appears while that request runs. Click **Run verification** to contact feed candidates with read-only `/query/info` requests; this does not store readings. Progress and a searchable result table appear in the browser. Nonresponses, malformed data, unclear API names, and conflicts are not eligible for approval.
+
+Select eligible proposals, click **Preview selected approvals**, inspect the exact IDs, API names, MACs, IPs, and AP names, then type `APPROVE`. This backs up `devices.json`, adds only your selected proposals, and leaves collection paused. An inventory change invalidates the report. Verify physical unit mapping with Facilities separately.
+
+After approval, set `ENABLE_REAL_POLLING=YES_I_APPROVE_THE_LIST` in `.env`, then apply it:
+
+```powershell
+docker compose up -d --force-recreate collector ui
+```
+
+Click **Start or resume** in the UI. The collector rechecks both the `.env` and inventory approval gates before polling approved active devices. **Pause** stops new polls without stopping PostgreSQL. The desired state survives restart; the gates are rechecked before resumed polling. Click Pause before a restart if you want the next start paused.
+
+For dynamic IP updates, set `ENABLE_ADDRESS_UPDATES=YES` in `.env` and `address_updates.enabled=true` in the inventory. After recreating the collector, it matches approved MACs to Tom's feed and checks the API name before using a changed IP. Failed checks leave that device unavailable. The AP name is diagnostic context, not a unit identifier.
+
+## Readings and operations
+
+Open [Grafana](http://127.0.0.1:3004) using `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` from `.env`. For DBeaver use host `127.0.0.1`, port `5438`, database `thermostat_live`, user `database_owner`, and the owner password from `.env`, unless you changed those values.
+
+```sql
+SELECT count(*) FROM thermostats;
+SELECT thermostat_id, max(recorded_at) AS last_reading FROM thermostat_readings GROUP BY thermostat_id ORDER BY thermostat_id;
+SELECT thermostat_id, outcome, attempted_at FROM collector_poll_attempts ORDER BY attempted_at DESC LIMIT 30;
+SELECT * FROM thermostat_address_status LIMIT 30;
+```
+
+Inspect services with `docker compose ps` and recent logs with `docker compose logs --tail=100 collector ui db`. A growing queue or old last reading deserves investigation.
+
+`docker compose down` stops V3 while preserving its named volumes. `docker compose up -d --build --wait` starts it again. **`docker compose down -v` deletes V3's local readings, queued records, control state, weather data, and Grafana data.** V2 uses a different project name and volumes; always run commands from the intended folder.
+
+## Offline checks and limits
+
+```powershell
+python -m pip install -r collector\requirements.txt -r ui\requirements.txt
+python -m unittest discover -s collector\tests -p 'test_*.py'
+python -m unittest ui\test_ui.py
+docker compose --env-file .env.example config --quiet
+```
+
+On November 17, 2026, an isolated Compose project with a local fake feed and fake thermostat verified UI approval, the disabled start gate, polling of only the approved fixture, pause and restart behavior, and SQLite replay after its test PostgreSQL service was stopped and restarted. Grafana provisioned the dashboard and both data sources reported healthy connections. The isolated test containers and fake-data volumes were removed afterward. These tests do not establish campus routing, real thermostat response behavior, unit-to-MAC physical identity, or every dashboard panel's behavior. The lab laptop still needs access to Tom's feed and the approved thermostats. Never upload `.env`, `inventory/devices.json`, reports, backups, SQLite files, or database dumps to Git.

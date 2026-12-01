@@ -1,0 +1,9 @@
+# Use with compose.yaml while editing the UI in VS Code.
+# Only the UI's templates and browser files are mounted from the host.
+services:
+  ui:
+    environment:
+      UI_TEMPLATE_RELOAD: "YES"
+    volumes:
+      - ./ui/templates:/app/templates:ro
+      - ./ui/static:/app/static:ro

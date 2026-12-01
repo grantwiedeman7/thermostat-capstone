@@ -1,0 +1,1541 @@
+{
+  "uid": "unit-detail",
+  "title": "Thermostat Data",
+  "description": "Per-thermostat status, alerts, trends, and raw readings with Excel export.",
+  "tags": [
+    "thermostat-capstone"
+  ],
+  "timezone": "America/Chicago",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 41,
+  "version": 7,
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "thermostat-capstone"
+      ],
+      "title": "Dashboards",
+      "asDropdown": true
+    }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "custom",
+        "name": "group_ids",
+        "label": "Group members",
+        "query": "__all",
+        "hide": 2,
+        "multi": true,
+        "includeAll": false,
+        "current": {
+          "text": [
+            "__all"
+          ],
+          "value": [
+            "__all"
+          ]
+        },
+        "options": [
+          {
+            "text": "__all",
+            "value": "__all",
+            "selected": true
+          }
+        ]
+      },
+      {
+        "type": "query",
+        "name": "thermostat",
+        "label": "Thermostat",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "thermostat-live"
+        },
+        "query": "SELECT '__group' AS __value, 'All in group' AS __text\nUNION ALL\nSELECT thermostat_id AS __value, name || ' (' || thermostat_id || ')' AS __text FROM thermostats\nWHERE '__all' IN (${group_ids:sqlstring}) OR thermostat_id IN (${group_ids:sqlstring})\nORDER BY __value;",
+        "definition": "SELECT '__group' AS __value, 'All in group' AS __text\nUNION ALL\nSELECT thermostat_id AS __value, name || ' (' || thermostat_id || ')' AS __text FROM thermostats\nWHERE '__all' IN (${group_ids:sqlstring}) OR thermostat_id IN (${group_ids:sqlstring})\nORDER BY __value;",
+        "refresh": 1,
+        "sort": 0,
+        "multi": false,
+        "includeAll": false,
+        "allValue": null,
+        "current": {
+          "text": "All in group",
+          "value": "__group"
+        },
+        "hide": 0,
+        "options": [],
+        "regex": ""
+      },
+      {
+        "type": "custom",
+        "name": "export_scope",
+        "query": "group,thermostat",
+        "hide": 2,
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "text": "group",
+          "value": "group"
+        },
+        "options": [
+          {
+            "text": "group",
+            "value": "group",
+            "selected": true
+          },
+          {
+            "text": "thermostat",
+            "value": "thermostat",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "id": 1,
+      "title": "Group overview",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "id": 2,
+      "title": "Units with issues",
+      "description": "Selected units whose latest reading breaks a rule (see Status column below).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60\u00b0F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78\u00b0F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '\u00b0F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '\u00b0F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE ('__all' IN (${group_ids:sqlstring}) OR t.thermostat_id IN (${group_ids:sqlstring}))\n)\nSELECT count(*) FILTER (WHERE status <> 'OK') AS \"Units with issues\" FROM status;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "id": 3,
+      "title": "Units OK",
+      "description": "Selected units reporting normally with no warnings.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60\u00b0F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78\u00b0F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '\u00b0F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '\u00b0F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE ('__all' IN (${group_ids:sqlstring}) OR t.thermostat_id IN (${group_ids:sqlstring}))\n)\nSELECT count(*) FILTER (WHERE status = 'OK') AS \"Units OK\" FROM status;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "id": 4,
+      "title": "Heating or cooling now",
+      "description": "Units whose equipment is running right now (state 1 or 2).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60\u00b0F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78\u00b0F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '\u00b0F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '\u00b0F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE ('__all' IN (${group_ids:sqlstring}) OR t.thermostat_id IN (${group_ids:sqlstring}))\n)\nSELECT count(*) FILTER (WHERE state IN (1, 2) AND status NOT LIKE 'Not reporting%') AS \"Heating or cooling now\" FROM status;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "id": 5,
+      "title": "Average room temperature",
+      "description": "Average of valid temperature readings in the dashboard's selected time range for the selected group. Celsius readings are converted to Fahrenheit.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT round(avg(CASE r.tempunits\n  WHEN 0 THEN r.spacetemp\n  WHEN 1 THEN r.spacetemp * 9.0 / 5 + 32\nEND), 1) AS \"Average room temperature\"\nFROM thermostat_readings r\nWHERE $__timeFilter(r.recorded_at)\n  AND r.spacetemp IS NOT NULL AND r.tempunits IN (0,1)\n  AND ('__all' IN (${group_ids:sqlstring}) OR r.thermostat_id IN (${group_ids:sqlstring}));"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "fahrenheit",
+          "decimals": 1,
+          "noValue": "No readings in time range"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "type": "table",
+      "id": 6,
+      "title": "Unit status and alerts",
+      "description": "One row per selected thermostat, from its latest reading. Problems are sorted to the top.\n\nRules, in priority order: no reading in 5 minutes; equipment lockout/error (state 3/4); unknown mode code; off (mode 0) and below 60\u00b0F or above 78\u00b0F; heating/cooling but more than 4\u00b0F from setpoint.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH latest AS (\n  SELECT DISTINCT ON (thermostat_id)\n    thermostat_id, recorded_at, spacetemp, heattemp, cooltemp, mode, state\n  FROM thermostat_readings\n  WHERE recorded_at > now() - interval '1 day'\n  ORDER BY thermostat_id, recorded_at DESC\n),\nstatus AS (\n  SELECT\n    t.thermostat_id,\n    t.name,\n    t.building,\n    l.recorded_at,\n    l.spacetemp,\n    l.heattemp,\n    l.cooltemp,\n    l.mode,\n    l.state,\n    CASE\n      WHEN l.recorded_at IS NULL THEN 'No readings in the last day'\n      WHEN l.recorded_at < now() - interval '5 minutes'\n        THEN 'Not reporting (' || round(extract(epoch FROM now() - l.recorded_at) / 60) || ' min)'\n      WHEN l.state = 3 THEN 'Equipment lockout'\n      WHEN l.state = 4 THEN 'Equipment error'\n      WHEN l.mode NOT IN (0, 1, 2, 3) THEN 'Unknown mode code ' || l.mode\n      WHEN l.mode = 0 AND l.spacetemp < 60 THEN 'Off and too cold (below 60\u00b0F)'\n      WHEN l.mode = 0 AND l.spacetemp > 78 THEN 'Off and too hot (above 78\u00b0F)'\n      WHEN l.state = 1 AND l.heattemp - l.spacetemp > 4\n        THEN 'Heating but ' || (l.heattemp - l.spacetemp) || '\u00b0F below setpoint'\n      WHEN l.state = 2 AND l.spacetemp - l.cooltemp > 4\n        THEN 'Cooling but ' || (l.spacetemp - l.cooltemp) || '\u00b0F above setpoint'\n      ELSE 'OK'\n    END AS status\n  FROM thermostats t\n  LEFT JOIN latest l USING (thermostat_id)\n  WHERE ('__all' IN (${group_ids:sqlstring}) OR t.thermostat_id IN (${group_ids:sqlstring}))\n)\nSELECT\n  name        AS \"Thermostat\",\n  building    AS \"Building\",\n  status      AS \"Status\",\n  spacetemp   AS \"Room \u00b0F\",\n  heattemp    AS \"Heat setpoint\",\n  cooltemp    AS \"Cool setpoint\",\n  mode        AS \"Mode\",\n  state       AS \"Doing\",\n  recorded_at AS \"Last reading\"\nFROM status\nORDER BY (status = 'OK'), thermostat_id;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "OK": {
+                        "color": "green",
+                        "index": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "^(Not reporting|No readings).*",
+                      "result": {
+                        "color": "orange",
+                        "index": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": ".+",
+                      "result": {
+                        "color": "red",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 300
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Mode"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Off",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "Heat",
+                        "index": 1
+                      },
+                      "2": {
+                        "text": "Cool",
+                        "index": 2
+                      },
+                      "3": {
+                        "text": "Auto",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Doing"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Idle",
+                        "color": "transparent",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "Heating",
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "2": {
+                        "text": "Cooling",
+                        "color": "blue",
+                        "index": 2
+                      },
+                      "3": {
+                        "text": "Lockout",
+                        "color": "red",
+                        "index": 3
+                      },
+                      "4": {
+                        "text": "Error",
+                        "color": "dark-red",
+                        "index": 4
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Room \u00b0F"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "fahrenheit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Heat setpoint"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "fahrenheit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cool setpoint"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "fahrenheit"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 21,
+      "type": "table",
+      "title": "Longest sustained setpoint gaps in the group",
+      "description": "Top ten units in the selected period, capped at its most recent 24 hours. An episode needs five consecutive one-minute readings above a 4\u00b0F active heating/cooling gap, spanning four minutes. A gap over 90 seconds or an activity change starts a new episode. Duration ends at the last observation; it is not equipment runtime.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH samples AS (\n  SELECT t.thermostat_id, t.name, date_trunc('minute', r.recorded_at) AS minute,\n         r.recorded_at, r.state,\n         CASE\n           WHEN r.state = 1 AND r.tempunits IN (0, 1)\n             THEN greatest(r.heattemp - r.spacetemp, 0) * CASE r.tempunits WHEN 0 THEN 1.0 WHEN 1 THEN 1.8 END\n           WHEN r.state = 2 AND r.tempunits IN (0, 1)\n             THEN greatest(r.spacetemp - r.cooltemp, 0) * CASE r.tempunits WHEN 0 THEN 1.0 WHEN 1 THEN 1.8 END\n         END AS gap_f\n  FROM thermostats t\n  CROSS JOIN LATERAL (\n    SELECT recorded_at, state, tempunits, spacetemp, heattemp, cooltemp\n    FROM thermostat_readings\n    WHERE thermostat_id = t.thermostat_id\n      AND recorded_at >= greatest($__timeFrom()::timestamptz,\n                                  $__timeTo()::timestamptz - interval '24 hours')\n      AND recorded_at <= $__timeTo()::timestamptz\n    ORDER BY recorded_at\n  ) r\n  WHERE ('__all' IN (${group_ids:sqlstring}) OR t.thermostat_id IN (${group_ids:sqlstring}))\n),\nminute_samples AS (\n  SELECT DISTINCT ON (thermostat_id, minute)\n         thermostat_id, name, minute, state, gap_f\n  FROM samples ORDER BY thermostat_id, minute, recorded_at DESC\n),\nprevious AS (\n  SELECT minute_samples.*,\n         lag(minute) OVER (PARTITION BY thermostat_id ORDER BY minute) AS prior_minute,\n         lag(state) OVER (PARTITION BY thermostat_id ORDER BY minute) AS prior_state,\n         lag(gap_f) OVER (PARTITION BY thermostat_id ORDER BY minute) AS prior_gap\n  FROM minute_samples\n),\ntagged AS (\n  SELECT previous.*,\n         sum(CASE WHEN gap_f > 4 AND prior_gap > 4 AND state = prior_state\n                        AND minute - prior_minute <= interval '90 seconds'\n                  THEN 0 ELSE 1 END)\n           OVER (PARTITION BY thermostat_id ORDER BY minute) AS run_id\n  FROM previous\n),\nepisodes AS (\n  SELECT thermostat_id, name, state, run_id,\n         min(minute) AS started_at, max(minute) AS ended_at, max(gap_f) AS peak_gap_f\n  FROM tagged WHERE gap_f > 4\n  GROUP BY thermostat_id, name, state, run_id\n  HAVING count(*) >= 5 AND max(minute) - min(minute) >= interval '4 minutes'\n),\nranked AS (\n  SELECT name AS \"Thermostat\",\n         CASE state WHEN 1 THEN 'Heating' WHEN 2 THEN 'Cooling' END AS \"Activity\",\n         count(*) AS \"Episodes\",\n         round(max(extract(epoch FROM ended_at - started_at) / 60)::numeric, 1) AS \"Longest (min)\",\n         round(max(peak_gap_f)::numeric, 1) AS \"Peak gap (\u00b0F)\"\n  FROM episodes GROUP BY thermostat_id, name, state\n  ORDER BY \"Longest (min)\" DESC, \"Peak gap (\u00b0F)\" DESC\n  LIMIT 10\n)\nSELECT * FROM ranked\nUNION ALL\nSELECT 'No qualifying episodes'::text, NULL::text, 0::bigint, NULL::numeric, NULL::numeric\nWHERE NOT EXISTS (SELECT 1 FROM ranked)\nORDER BY \"Longest (min)\" DESC NULLS LAST, \"Thermostat\";"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "type": "row",
+      "id": 7,
+      "title": "Selected thermostat trends",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 25,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Room temperature and setpoints",
+      "description": "Shows each thermostat separately. All in group includes every member of the selected group; selecting a thermostat narrows the chart.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('minute',r.recorded_at) AS time, t.name || ' (' || r.thermostat_id || ')' AS metric,\navg(CASE r.tempunits WHEN 0 THEN r.spacetemp WHEN 1 THEN r.spacetemp * 9.0 / 5 + 32 END)::double precision AS \"Room\",\navg(CASE r.tempunits WHEN 0 THEN r.heattemp WHEN 1 THEN r.heattemp*9.0/5+32 END)::double precision AS \"Heat setpoint\",\navg(CASE r.tempunits WHEN 0 THEN r.cooltemp WHEN 1 THEN r.cooltemp*9.0/5+32 END)::double precision AS \"Cool setpoint\"\nFROM thermostat_readings r JOIN thermostats t USING (thermostat_id)\nWHERE $__timeFilter(r.recorded_at) AND ('__all' IN (${group_ids:sqlstring}) OR r.thermostat_id IN (${group_ids:sqlstring})) AND ('__group' IN (${thermostat:sqlstring}) OR r.thermostat_id IN (${thermostat:sqlstring})) AND r.tempunits IN (0,1) GROUP BY 1,2 ORDER BY 1,2;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "fahrenheit",
+          "decimals": 1,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 90000
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Distance from active setpoint",
+      "description": "Shows each thermostat separately. All in group includes every member of the selected group; selecting a thermostat narrows the chart.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "WITH minute AS (\nSELECT DISTINCT ON (r.thermostat_id,date_trunc('minute',r.recorded_at))\nr.thermostat_id, t.name || ' (' || r.thermostat_id || ')' AS metric,\ndate_trunc('minute',r.recorded_at) AS time, r.state,\nCASE WHEN r.state=1 AND r.tempunits IN (0,1) THEN greatest(r.heattemp-r.spacetemp,0)*CASE r.tempunits WHEN 0 THEN 1.0 ELSE 1.8 END\nWHEN r.state=2 AND r.tempunits IN (0,1) THEN greatest(r.spacetemp-r.cooltemp,0)*CASE r.tempunits WHEN 0 THEN 1.0 ELSE 1.8 END END AS gap_f\nFROM thermostat_readings r JOIN thermostats t USING (thermostat_id)\nWHERE $__timeFilter(r.recorded_at) AND ('__all' IN (${group_ids:sqlstring}) OR r.thermostat_id IN (${group_ids:sqlstring})) AND ('__group' IN (${thermostat:sqlstring}) OR r.thermostat_id IN (${thermostat:sqlstring})) ORDER BY r.thermostat_id,date_trunc('minute',r.recorded_at),r.recorded_at DESC\n), previous AS (\nSELECT *, lag(time) OVER w AS prior_time,lag(state) OVER w AS prior_state,lag(gap_f) OVER w AS prior_gap\nFROM minute WINDOW w AS (PARTITION BY thermostat_id ORDER BY time)\n), tagged AS (\nSELECT *,sum(CASE WHEN gap_f>4 AND prior_gap>4 AND state=prior_state AND time-prior_time<=interval '90 seconds' THEN 0 ELSE 1 END)\nOVER(PARTITION BY thermostat_id ORDER BY time) AS run_id FROM previous\n), sustained AS (\nSELECT thermostat_id,run_id FROM tagged WHERE gap_f>4 GROUP BY thermostat_id,run_id\nHAVING count(*)>=5 AND max(time)-min(time)>=interval '4 minutes'\n)\nSELECT t.time,t.metric,t.gap_f::double precision AS \"Active setpoint gap\",4::double precision AS \"4F review threshold\",\nCASE WHEN s.run_id IS NOT NULL AND t.gap_f>4 THEN t.gap_f::double precision END AS \"Sustained >4F\"\nFROM tagged t LEFT JOIN sustained s USING(thermostat_id,run_id) ORDER BY 1,2;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "fahrenheit",
+          "decimals": 1,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 90000
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Heating, cooling, and fan activity by hour",
+      "description": "Shows each thermostat separately. All in group includes every member of the selected group; selecting a thermostat narrows the chart.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('hour',r.recorded_at) AS time, t.name || ' (' || r.thermostat_id || ')' AS metric,\nround(100.0*count(*) FILTER(WHERE r.state=1)/nullif(count(r.state),0),1)::double precision AS \"Heating samples %\",\nround(100.0*count(*) FILTER(WHERE r.state=2)/nullif(count(r.state),0),1)::double precision AS \"Cooling samples %\",\nround(100.0*count(*) FILTER(WHERE r.fanstate=1)/nullif(count(r.fanstate),0),1)::double precision AS \"Fan on samples %\"\nFROM thermostat_readings r JOIN thermostats t USING (thermostat_id)\nWHERE $__timeFilter(r.recorded_at) AND ('__all' IN (${group_ids:sqlstring}) OR r.thermostat_id IN (${group_ids:sqlstring})) AND ('__group' IN (${thermostat:sqlstring}) OR r.thermostat_id IN (${thermostat:sqlstring})) GROUP BY 1,2 ORDER BY 1,2;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 5400000
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Selected room versus KCOU outdoor temperature",
+      "description": "Shows each thermostat separately. All in group includes every member of the selected group; selecting a thermostat narrows the chart.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 18,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('minute',r.recorded_at) AS time, t.name || ' (' || r.thermostat_id || ')' AS metric,\navg(CASE r.tempunits WHEN 0 THEN r.spacetemp WHEN 1 THEN r.spacetemp * 9.0 / 5 + 32 END)::double precision AS \"Room\"\nFROM thermostat_readings r JOIN thermostats t USING (thermostat_id)\nWHERE $__timeFilter(r.recorded_at) AND ('__all' IN (${group_ids:sqlstring}) OR r.thermostat_id IN (${group_ids:sqlstring})) AND ('__group' IN (${thermostat:sqlstring}) OR r.thermostat_id IN (${thermostat:sqlstring})) AND r.tempunits IN (0,1) GROUP BY 1,2 ORDER BY 1,2;"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "weather-postgres"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT observed_at AS time, temp_f::double precision AS \"KCOU outdoor (NWS)\"\nFROM outdoor_temps\nWHERE $__timeFilter(observed_at) AND station_id = 'KCOU' AND temp_f IS NOT NULL\nORDER BY 1;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "fahrenheit",
+          "decimals": 1,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "insertNulls": 90000
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "KCOU outdoor (NWS)"
+            },
+            "properties": [
+              {
+                "id": "custom.insertNulls",
+                "value": 3600000
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "KCOU age (min)",
+      "description": "Age of the latest KCOU observation in the separate weather database. Red at 60 minutes or more; no observations are shown explicitly. Weather may be delayed independently of thermostat collection.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "weather-postgres"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 50,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "weather-postgres"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE WHEN max(observed_at) IS NULL THEN -1\n            ELSE round(extract(epoch FROM now() - max(observed_at)) / 60, 0)\n       END AS \"Minutes since KCOU observation\"\nFROM outdoor_temps WHERE station_id = 'KCOU';"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "No observations",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "type": "row",
+      "id": 10,
+      "title": "Summary for the selected time range",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "table",
+      "id": 11,
+      "title": "Thermostat data and operating summary",
+      "description": "Counts over the selected time range. Readings arrive about once a minute, so counts of readings are roughly minutes.\n\nMissing readings = minutes in the range minus readings received.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  t.name AS \"Thermostat\",\n  count(r.recorded_at) AS \"Readings\",\n  greatest(\n    round(extract(epoch FROM ($__timeTo()::timestamptz - $__timeFrom()::timestamptz)) / 60)\n      - count(r.recorded_at),\n    0) AS \"Missing readings\",\n  count(*) FILTER (WHERE r.mode = 0 AND (r.spacetemp < 60 OR r.spacetemp > 78))\n    AS \"Off & out of range (min)\",\n  count(*) FILTER (WHERE (r.state = 1 AND r.heattemp - r.spacetemp > 4)\n                      OR (r.state = 2 AND r.spacetemp - r.cooltemp > 4))\n    AS \"Far from setpoint (min)\",\n  count(*) FILTER (WHERE r.state IN (3, 4)) AS \"Lockout/error (min)\",\n  count(*) FILTER (WHERE r.state IN (1, 2)) AS \"Running (min)\",\n  round(avg(r.spacetemp), 1) AS \"Avg room \u00b0F\",\n  min(r.spacetemp) AS \"Min room \u00b0F\",\n  max(r.spacetemp) AS \"Max room \u00b0F\"\nFROM thermostats t\nLEFT JOIN thermostat_readings r\n  ON r.thermostat_id = t.thermostat_id AND $__timeFilter(r.recorded_at)\nWHERE ('__all' IN (${group_ids:sqlstring}) OR t.thermostat_id IN (${group_ids:sqlstring})) AND ('__group' IN (${thermostat:sqlstring}) OR t.thermostat_id IN (${thermostat:sqlstring}))\nGROUP BY t.thermostat_id, t.name\nORDER BY t.thermostat_id;"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Off & out of range (min)"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Far from setpoint (min)"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Lockout/error (min)"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Avg room \u00b0F"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "fahrenheit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Min room \u00b0F"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "fahrenheit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Max room \u00b0F"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "fahrenheit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "type": "row",
+      "id": 13,
+      "title": "Each unit: room vs. setpoint (open after picking a few units)",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "type": "timeseries",
+          "id": 12,
+          "title": "Room and setpoints by thermostat",
+          "description": "Shows each thermostat separately. All in group includes every member of the selected group; selecting a thermostat narrows the chart.",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 46
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "thermostat-live"
+              },
+              "editorMode": "code",
+              "format": "time_series",
+              "rawQuery": true,
+              "rawSql": "SELECT r.recorded_at AS time, t.name || ' (' || r.thermostat_id || ')' AS metric,\n(CASE r.tempunits WHEN 0 THEN r.spacetemp WHEN 1 THEN r.spacetemp * 9.0 / 5 + 32 END)::double precision AS \"Room\", \n(CASE WHEN r.mode IN (1,3) THEN CASE r.tempunits WHEN 0 THEN r.heattemp WHEN 1 THEN r.heattemp*9.0/5+32 END END)::double precision AS \"Heat setpoint\",\n(CASE WHEN r.mode IN (2,3) THEN CASE r.tempunits WHEN 0 THEN r.cooltemp WHEN 1 THEN r.cooltemp*9.0/5+32 END END)::double precision AS \"Cool setpoint\"\nFROM thermostat_readings r JOIN thermostats t USING (thermostat_id)\nWHERE $__timeFilter(r.recorded_at) AND ('__all' IN (${group_ids:sqlstring}) OR r.thermostat_id IN (${group_ids:sqlstring})) AND ('__group' IN (${thermostat:sqlstring}) OR r.thermostat_id IN (${thermostat:sqlstring})) ORDER BY 1,2;"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "fahrenheit",
+              "decimals": 1,
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "showPoints": "never",
+                "spanNulls": false,
+                "insertNulls": 300000
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Room \u00b0F"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "green"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Heat setpoint"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "orange"
+                    }
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash",
+                      "dash": [
+                        10,
+                        10
+                      ]
+                    }
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 1
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Cool setpoint"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "blue"
+                    }
+                  },
+                  {
+                    "id": "custom.lineStyle",
+                    "value": {
+                      "fill": "dash",
+                      "dash": [
+                        10,
+                        10
+                      ]
+                    }
+                  },
+                  {
+                    "id": "custom.lineWidth",
+                    "value": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "id": 15,
+      "title": "Raw readings and Excel export",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 69,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "type": "table",
+          "id": 14,
+          "title": "Raw readings",
+          "description": "Preview of the export scope selected beside Download Excel, within the dashboard time range. Current group includes every group member; Selected thermostat follows the Thermostat dropdown. Excel timestamps use UTC.",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "thermostat-live"
+          },
+          "gridPos": {
+            "h": 12,
+            "w": 24,
+            "x": 0,
+            "y": 47
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "grafana-postgresql-datasource",
+                "uid": "thermostat-live"
+              },
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "SELECT\n  t.name         AS \"Thermostat\",\n  r.recorded_at  AS \"Time\",\n  r.spacetemp    AS \"Room \u00b0F\",\n  r.heattemp     AS \"Heat setpoint\",\n  r.cooltemp     AS \"Cool setpoint\",\n  r.mode         AS \"Mode\",\n  r.state        AS \"State\",\n  r.fan          AS \"Fan setting\",\n  r.fanstate     AS \"Fan running\"\nFROM thermostat_readings AS r\nJOIN thermostats AS t ON t.thermostat_id = r.thermostat_id\nWHERE $__timeFilter(r.recorded_at)\n  AND ('__all' IN (${group_ids:sqlstring}) OR r.thermostat_id IN (${group_ids:sqlstring})) AND (${export_scope:sqlstring} = 'group' OR '__group' IN (${thermostat:sqlstring}) OR r.thermostat_id IN (${thermostat:sqlstring}))\nORDER BY r.recorded_at DESC;"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "align": "auto",
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Mode"
+                },
+                "properties": [
+                  {
+                    "id": "mappings",
+                    "value": [
+                      {
+                        "type": "value",
+                        "options": {
+                          "0": {
+                            "text": "Off",
+                            "index": 0
+                          },
+                          "1": {
+                            "text": "Heat",
+                            "index": 1
+                          },
+                          "2": {
+                            "text": "Cool",
+                            "index": 2
+                          },
+                          "3": {
+                            "text": "Auto",
+                            "index": 3
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "State"
+                },
+                "properties": [
+                  {
+                    "id": "mappings",
+                    "value": [
+                      {
+                        "type": "value",
+                        "options": {
+                          "0": {
+                            "text": "Idle",
+                            "color": "transparent",
+                            "index": 0
+                          },
+                          "1": {
+                            "text": "Heating",
+                            "color": "orange",
+                            "index": 1
+                          },
+                          "2": {
+                            "text": "Cooling",
+                            "color": "blue",
+                            "index": 2
+                          },
+                          "3": {
+                            "text": "Lockout",
+                            "color": "red",
+                            "index": 3
+                          },
+                          "4": {
+                            "text": "Error",
+                            "color": "dark-red",
+                            "index": 4
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm"
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "title": "Device connectivity",
+      "type": "table",
+      "description": "Address verification uses trusted inventory MACs and configured API names; it does not prove physical location. Missing/stale data must be reviewed. Status reflects the most recently replayed collector state.",
+      "gridPos": {
+        "x": 0,
+        "y": 70,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT t.name, t.mac_address::text AS mac, host(t.ip_address) AS accepted_ip, s.payload->>'candidate_ip' AS candidate_ip, s.payload->>'outcome' AS address_status, s.payload->>'error' AS address_error, c.last_success_at, now()-c.last_success_at AS reading_age FROM thermostats t LEFT JOIN thermostat_address_status s USING(thermostat_id) LEFT JOIN collector_status c USING(thermostat_id) ORDER BY t.thermostat_id"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "title": "Address feed status",
+      "type": "table",
+      "description": "Address verification uses trusted inventory MACs and configured API names; it does not prove physical location. Missing/stale data must be reviewed. Status reflects the most recently replayed collector state.",
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT payload->>'outcome' AS status, to_timestamp((payload->>'source_at')::double precision) AS source_time, now()-to_timestamp((payload->>'source_at')::double precision) AS source_age, to_timestamp((payload->>'last_fetch')::double precision) AS last_successful_fetch, version_at AS last_status_replay, payload->>'error' AS error, payload->>'event_capacity_reached' AS event_capacity_reached, payload->>'unrecorded_events' AS unrecorded_events FROM thermostat_address_status WHERE thermostat_id='__feed__'"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "title": "Address event history",
+      "type": "table",
+      "description": "Address verification uses trusted inventory MACs and configured API names; it does not prove physical location. Missing/stale data must be reviewed. Status reflects the most recently replayed collector state.",
+      "gridPos": {
+        "x": 0,
+        "y": 86,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "thermostat-live"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT observed_at,thermostat_id,mac_address::text,host(old_ip) AS old_ip,host(candidate_ip) AS candidate_ip,outcome,error_text FROM thermostat_address_events WHERE $__timeFilter(observed_at) ORDER BY observed_at DESC LIMIT 200"
+        }
+      ]
+    }
+  ]
+}
