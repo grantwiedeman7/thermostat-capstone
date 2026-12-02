@@ -36,6 +36,7 @@ class UiTests(unittest.TestCase):
         logic.set_desired('paused')
         logic.REPORT.unlink(missing_ok=True)
         logic.STATUS.unlink(missing_ok=True)
+        logic.PROGRESS.with_name('feed-check.json').unlink(missing_ok=True)
         self.client = web.app.test_client()
 
     def report(self, identity='T105', mac='02:00:00:00:00:05', name='105 Tara'):
@@ -60,6 +61,11 @@ class UiTests(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(b'/static/style.css', page.data)
         self.assertIn(b'/static/main.js', page.data)
+        self.assertIn(b'Collector Center', page.data)
+        self.assertEqual(page.data.count(b'class="task-tile"'), 5)
+        self.assertIn(b'target="_blank" rel="noopener noreferrer"', page.data)
+        self.assertIn(b'aria-controls="results"', page.data)
+        self.assertIn(b'id="collection" aria-labelledby="collection-heading" hidden', page.data)
         self.assertIn(b'id="feed-spinner"', page.data)
         self.assertIn(b'id="feed-check-form"', page.data)
         self.assertIn(b'<summary>Verification results (', page.data)
@@ -89,7 +95,12 @@ class UiTests(unittest.TestCase):
             with patch.object(web, 'verify') as verify:
                 response = self.client.post('/feed-check', data={'csrf': token}, follow_redirects=True)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b'1 entries received', response.data)
+        self.assertIn(b'Last successful check: 1 entries', response.data)
+        with patch.object(web, 'get_feed', new_callable=AsyncMock, side_effect=TimeoutError()):
+            failed = self.client.post('/feed-check', data={'csrf': token}, follow_redirects=True)
+        self.assertIn(b'Feed unreachable', failed.data)
+        self.assertIn(b'Last successful check: 1 entries', failed.data)
+        self.assertIn(b'UTC', failed.data)
         fetch.assert_awaited_once()
         verify.assert_not_called()
         self.assertEqual(logic.read_json(logic.DESIRED)['desired'], 'paused')

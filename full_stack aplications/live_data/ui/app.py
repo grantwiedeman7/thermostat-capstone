@@ -1,10 +1,12 @@
 """Local operator UI; all network checks require an explicit POST."""
 import asyncio
 import hmac
+import ipaddress
 import os
 import secrets
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -57,6 +59,23 @@ def config():
 def feed_options(inv):
     return settings({'devices': inv['devices'], 'address_updates': inv.get('address_updates', {})})
 
+def feed_check_status(count=None, *, failed=False):
+    path = logic.PROGRESS.with_name('feed-check.json')
+    with lock:
+        status = logic.read_json(path, {})
+        previous = logic.read_json(logic.PROGRESS, {}).get('feed_status', '')
+        if 'count' not in status and previous.endswith(' entries received'):
+            legacy_count = previous.removesuffix(' entries received')
+            if legacy_count.isdecimal():
+                status['count'] = int(legacy_count)
+        if failed or count is not None:
+            status['state'] = 'unreachable' if failed else 'available'
+            if not failed:
+                status['count'] = count
+                status['checked_at'] = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+            logic.atomic_json(path, status)
+        return status
+
 async def get_feed(inv):
     async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
         feed, source_at = await fetch_feed(client, feed_options(inv))
@@ -70,7 +89,12 @@ def verification_job():
         opts = feed_options(inv)
         async def run():
             async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
-                feed, source = await fetch_feed(client, opts)
+                try:
+                    feed, source = await fetch_feed(client, opts)
+                except Exception:
+                    feed_check_status(failed=True)
+                    raise
+                feed_check_status(len(feed))
                 logic.atomic_json(logic.PROGRESS, {'state':'verifying','done':0,'total':len(feed),'feed_status':f'{len(feed)} entries received'})
                 def progress(done,total,row):
                     logic.atomic_json(logic.PROGRESS, {'state':'verifying','done':done,'total':total,'feed_status':f'{len(feed)} entries received'})
@@ -110,6 +134,7 @@ def index():
     report = logic.read_json(logic.REPORT, {})
     return render_template('index.html', csrf=csrf(), rows=report.get('results', []),
                                   health=health(), progress=logic.read_json(logic.PROGRESS, {}),
+                                  feed_check_status=feed_check_status(),
                                   grafana_port=os.getenv('GRAFANA_PORT', '3004'),
                                   message=request.args.get('message','')[:200], error=request.args.get('error')=='1',
                                   preview_error=request.args.get('source')=='preview' and request.args.get('error')=='1')
@@ -122,10 +147,11 @@ def progress_status():
 def feed_check():
     try:
         feed, _ = asyncio.run(get_feed(config()))
-        logic.atomic_json(logic.PROGRESS, {'feed_status':f'{len(feed)} entries received','state':'idle'})
+        feed_check_status(len(feed))
         return redirect(url_for('index', message=f'Thermostat Address Feed Available: {len(feed)} entries'))
     except Exception as exc:
-        return redirect(url_for('index', message=str(exc)[:180], error=1))
+        feed_check_status(failed=True)
+        return redirect(url_for('index', message=str(exc)[:180] or 'Thermostat address feed could not be reached.', error=1))
 
 @app.post('/verify')
 def start_verify():
@@ -137,6 +163,33 @@ def start_verify():
     logic.atomic_json(logic.PROGRESS, {'state':'starting','done':0,'total':0})
     threading.Thread(target=verification_job, daemon=True).start()
     return redirect(url_for('index', message='Verification started'))
+
+@app.post('/test-connection')
+def test_connection():
+    rows = logic.read_json(logic.REPORT, {}).get('results', [])
+    index = request.form.get('row', type=int)
+    if index is None or not 0 <= index < len(rows):
+        return {'message': 'Result unavailable. Refresh the page.'}, 400
+    row = rows[index]
+    if row.get('ip_address') != request.form.get('ip'):
+        return {'message': 'Result changed. Refresh the page.'}, 409
+    try:
+        address = ipaddress.IPv4Address(row['ip_address'])
+        networks = feed_options(config())['allowed_networks']
+        if not any(address in ipaddress.ip_network(network) for network in networks):
+            return {'message': 'IP outside the approved thermostat networks.'}, 400
+    except (ValueError, KeyError, TypeError):
+        return {'message': 'Invalid IP or thermostat network configuration.'}, 400
+    try:
+        with httpx.Client(follow_redirects=False, trust_env=False, timeout=httpx.Timeout(4, connect=2)) as client:
+            with client.stream('GET', f'http://{address}/query/info') as response:
+                if response.status_code == 200:
+                    return {'message': 'Connected', 'status': 'success'}
+                return {'message': f'Responded with HTTP {response.status_code}', 'status': 'error'}
+    except httpx.TimeoutException:
+        return {'message': 'No response (timed out)', 'status': 'error'}
+    except httpx.RequestError:
+        return {'message': 'Could not connect', 'status': 'error'}
 
 @app.post('/preview')
 def preview():
