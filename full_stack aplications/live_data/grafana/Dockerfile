@@ -6,5 +6,5 @@ COPY thermostat-home.js /usr/share/grafana/public/thermostat-home.js
 COPY thermostat-zoom.js /usr/share/grafana/public/thermostat-zoom.js
 COPY thermostat-export.js /usr/share/grafana/public/thermostat-export.js
 COPY thermostat-groups.js /usr/share/grafana/public/thermostat-groups.js
-RUN sed -i 's@</body>@<script nonce="[[.Nonce]]" src="public/thermostat-home.js?v=1" defer></script><script nonce="[[.Nonce]]" src="public/thermostat-zoom.js?v=2" defer></script><script nonce="[[.Nonce]]" src="public/thermostat-exceljs.js" defer></script><script nonce="[[.Nonce]]" src="public/thermostat-export.js?v=4" defer></script><script nonce="[[.Nonce]]" src="public/thermostat-groups.js?v=6" defer></script></body>@' /usr/share/grafana/public/views/index.html
+RUN sed -i 's@</body>@<script nonce="[[.Nonce]]" src="public/thermostat-home.js?v=1" defer></script><script nonce="[[.Nonce]]" src="public/thermostat-zoom.js?v=2" defer></script><script nonce="[[.Nonce]]" src="public/thermostat-exceljs.js" defer></script><script nonce="[[.Nonce]]" src="public/thermostat-export.js?v=5" defer></script><script nonce="[[.Nonce]]" src="public/thermostat-groups.js?v=11" defer></script></body>@' /usr/share/grafana/public/views/index.html
 USER grafana
