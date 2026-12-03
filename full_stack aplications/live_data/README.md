@@ -1,6 +1,6 @@
 # Thermostat collector V3
 
-V3 is a separate local project. It collects approved Venstar `/query/info` readings into PostgreSQL, queues them in SQLite if PostgreSQL is unavailable, and shows data in Grafana. Its web UI manages candidate verification, approval, and collection. An API name can suggest a unit ID; it does **not** prove the physical room.
+V3 is a separate local project. It collects approved Venstar `/query/info` readings into PostgreSQL, queues them in SQLite if PostgreSQL is unavailable, and shows data in Grafana. Its web UI shows known thermostats and manages address checks, approval, and collection. An API name can suggest a unit ID; it does **not** prove the physical room.
 
 ## Files and data flow
 
@@ -15,7 +15,7 @@ V3 is a separate local project. It collects approved Venstar `/query/info` readi
 | `grafana/` | Dashboard and read-only database account. |
 | `weather/` | Separate weather collector and database. |
 
-The UI follows a familiar HTML/CSS/JavaScript layout. Edit `ui/templates/index.html` for the main page, `ui/templates/approval.html` for the approval preview, `ui/static/style.css` for the appearance, and `ui/static/main.js` for search and progress updates. `ui/app.py` is the Flask server that fills in live values and checks protected actions; `ui/logic.py` handles inventory and control files. The HTML templates need Flask to render their `{{ ... }}` values, so view them through the running UI rather than opening the files directly.
+The UI follows a familiar HTML/CSS/JavaScript layout. Edit `ui/templates/index.html` for the main page, `ui/templates/approval.html` for the approval preview, `ui/static/style.css` for the appearance, and `ui/static/main.js` for search and the feed check spinner. `ui/app.py` is the Flask server that fills in live values and checks protected actions; `ui/logic.py` handles inventory and control files. The HTML templates need Flask to render their `{{ ... }}` values, so view them through the running UI rather than opening the files directly.
 
 ### Edit the UI in VS Code while Docker runs
 
@@ -27,7 +27,7 @@ docker compose -f compose.yaml -f compose.dev.yaml up -d --no-deps --build ui
 
 Keep that terminal in the V3 folder. Edit the files under `ui/templates/` and `ui/static/` in VS Code, then refresh `http://127.0.0.1:8088` in your browser. Use Ctrl+F5 if the browser shows cached CSS or JavaScript. The development file [compose.dev.yaml](compose.dev.yaml) mounts only those UI files and enables template reload; it does not restart the collector or database. Python changes in `ui/app.py` or `ui/logic.py` still need `docker compose -f compose.yaml -f compose.dev.yaml up -d --no-deps --build ui` again. To return to the normal image-based UI, run `docker compose up -d --no-deps ui`.
 
-The approved inventory supplies the stable thermostat ID and expected API name. The collector requests `/query/info`, timestamps its observation, saves the result in its SQLite queue, then writes it to PostgreSQL. Grafana reads PostgreSQL. Tom's feed supplies MAC-to-IP snapshots. Candidate verification requests each candidate endpoint and proposes an ID from the API name. A name of `603`, JSON number `603`, or `603 Tara` proposes the same ID, `T603`; the actual reported name is saved as text in PostgreSQL. Other response fields, including room temperature, are still required. You must explicitly approve the MAC-to-ID pairing before collection can include it.
+The approved inventory supplies the stable thermostat ID and expected API name. The collector requests `/query/info`, timestamps its observation, saves the result in its SQLite queue, then writes it to PostgreSQL. Grafana reads PostgreSQL. Tom's feed supplies MAC-to-IP snapshots. The existing discovery CLI can still request candidate endpoints and propose an ID from the API name. A name of `603`, JSON number `603`, or `603 Tara` proposes the same ID, `T603`; the actual reported name is saved as text in PostgreSQL. Other response fields, including room temperature, are still required. You must explicitly approve the MAC-to-ID pairing before collection can include it.
 
 ## First startup in PowerShell
 
@@ -45,9 +45,11 @@ docker compose ps
 
 Set distinct strong passwords in `.env` before `up`. Keep `ENABLE_REAL_POLLING=NO` for first startup. The collector starts paused and the inventory contains no approved devices. V3 defaults are **UI 8088**, **Grafana 3004**, and **PostgreSQL 5438**, bound to `127.0.0.1`. An isolated Docker test used different ports; resolve any conflict with these defaults in `.env` on the laptop and rerun Compose.
 
-Open [the operator UI](http://127.0.0.1:8088). Its readiness section shows the database and collector state. Click **Check Thermostat Address Feed** to test feed access; a spinner appears while that request runs. Click **Run verification** to contact feed candidates with read-only `/query/info` requests; this does not store readings. Progress and a searchable result table appear in the browser. Nonresponses, malformed data, unclear API names, and conflicts are not eligible for approval.
+Open [the operator UI](http://127.0.0.1:8088). Place the private roster in `inventory/known-thermostats.json` to display the known unit IDs, exact API names, and MACs immediately. The lab copy needs this private file separately from the Git checkout. An incomplete API name appears in the roster but cannot be selected for approval.
 
-Select eligible proposals, click **Preview selected approvals**, inspect the exact IDs, API names, MACs, IPs, and AP names, then type `APPROVE`. This backs up `devices.json`, adds only your selected proposals, and leaves collection paused. An inventory change invalidates the report. Verify physical unit mapping with Facilities separately.
+**Check IP Addresses** fetches only Tom’s feed and looks up known MACs. A proposed address stays in **Candidate IP** until the collector verifies the reported name for the approved device. Refresh the UI to see the latest updater results published to PostgreSQL. If the feed fails, the previous successful snapshot and timestamp stay visible.
+
+To enroll roster devices, pause collection, click **Check Addresses** in Readiness, then run **Verify Thermostats**. Select verified rows in **Known Thermostats** or open a bulk approval preview. Review the verified names and IPs, type `APPROVE`, and click **Confirm approval**. This backs up and updates `inventory/devices.json`. The saved verification results support approval for up to one hour even if the feed later becomes unavailable.
 
 After approval, set `ENABLE_REAL_POLLING=YES_I_APPROVE_THE_LIST` in `.env`, then apply it:
 

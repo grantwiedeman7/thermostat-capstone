@@ -32,3 +32,5 @@ venv/
 
 *.dump
 feed-snapshots/
+
+inventory/known-thermostats.json

@@ -7,12 +7,13 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <header class="site-header"><div class="header-inner"><span class="brand-mark" aria-hidden="true">T</span><span class="brand-name">Thermostat Collector</span><span class="header-label">Operator Center</span></div></header>
+    <header class="site-header"><div class="header-inner"><span class="brand-mark" aria-hidden="true">MUFO</span><span class="brand-name">Thermostat Collector</span><span class="header-label">Operator Center</span></div></header>
     <div class="section-bar"><div class="section-bar-inner">Collector Center</div></div>
     <main class="container">
         <section class="detail-panel approval-panel">
             <h1>Review these proposals</h1>
-            <p>Check the exact changes below. Approval saves the selected MAC-to-unit pairings and leaves collection paused.</p>
+            {% if approval_error %}<p class="message error" role="alert">{{ approval_error }}</p>{% endif %}
+            <p>Check the exact changes below. Approval adds the selected devices to the polling inventory and leaves collection paused. The preview shows the IP and API name from the saved verification run.</p>
             <div class="table-scroll">
                 <table>
                     <thead>
@@ -21,7 +22,7 @@
                             <th scope="col">Unit ID</th>
                             <th scope="col">API name</th>
                             <th scope="col">MAC</th>
-                            <th scope="col">IP</th>
+                            <th scope="col">Verified IP</th>
                             <th scope="col">AP name</th>
                         </tr>
                     </thead>
@@ -39,12 +40,13 @@
                     </tbody>
                 </table>
             </div>
-            <form method="post" action="{{ url_for('approve') }}">
+            {% if changes %}<form method="post" action="{{ url_for('approve') }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="preview_token" value="{{ preview_token }}">
                 <label for="confirmation">Type APPROVE to confirm</label>
                 <input id="confirmation" name="confirmation" autocomplete="off" required>
                 <button type="submit">Confirm approval</button>
-            </form>
+            </form>{% endif %}
             <p><a href="{{ url_for('index') }}">Cancel and return</a></p>
         </section>
     </main>

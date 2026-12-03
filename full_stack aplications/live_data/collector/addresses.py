@@ -208,9 +208,12 @@ class AddressManager:
             if candidate!=s.get('candidate_ip'): return
             generation=s.get('generation',0)
             outcome=None
+            reported_name=None
             try:
                 name,_,_=await fetch(client,f'http://{candidate}/query/info',self.opts['timeout_seconds'],min(2,self.opts['timeout_seconds']))
-                if name_key(name)!=name_key(self.devices[key]['expected_api_name']): raise ValueError('name_mismatch')
+                if name_key(name)!=name_key(self.devices[key]['expected_api_name']):
+                    reported_name=name[:256]
+                    raise ValueError('name_mismatch')
             except Exception as exc:
                 outcome=getattr(exc,'outcome',str(exc) if isinstance(exc,ValueError) else type(exc).__name__)
             with self.spool.lock:
@@ -218,12 +221,19 @@ class AddressManager:
                 if not outcome and any(other!=key and self.state[other].get('accepted_ip')==candidate for other in self.devices): outcome='address_conflict'
                 if not outcome:
                     if not self.event(key,'verified',s.get('previous_ip'),candidate,source=s.get('source_at')): outcome='event_capacity'
+                s.pop('reported_name', None)
+                if reported_name is not None:
+                    s['reported_name']=reported_name
                 if not outcome:
                     s.update(accepted_ip=candidate,candidate_ip=None,outcome='verified',verified_at=time.time(),error=None,failures=0)
                 else:
                     s['failures']=s.get('failures',0)+1
                     s.update(outcome=outcome,error=outcome,next_retry=time.time()+min(self.opts['retry_max_seconds'],self.opts['retry_seconds']*2**min(s['failures']-1,10)))
-                    self.event(key,outcome,s.get('previous_ip'),candidate,outcome,s.get('source_at'))
+                    detail = outcome
+                    if reported_name is not None:
+                        expected = self.devices[key]['expected_api_name']
+                        detail = f'name_mismatch: expected {expected}, got {reported_name}'
+                    self.event(key,outcome,s.get('previous_ip'),candidate,detail,s.get('source_at'))
                 self.save()
 
     async def refresh(self,client):

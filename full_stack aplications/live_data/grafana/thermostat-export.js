@@ -16,7 +16,7 @@
       const useGroup = groupScope || selected.includes('__group');
       const ids = params.getAll(useGroup ? 'var-group_ids' : 'var-thermostat').filter(Boolean);
       const allThermostats = useGroup && (!ids.length || ids.includes('__all'));
-      if (!useGroup && (!ids.length || ids.includes('$__all'))) throw new Error('Choose one thermostat, or select Current group as the export scope.');
+      if (!useGroup && (!ids.length || ids.includes('$__all'))) throw new Error('Choose one unit, or All units in group.');
       const predicate = allThermostats ? 'TRUE' : 'r.thermostat_id IN (' + ids.map(quote).join(',') + ')';
       const groupName = document.querySelector('select[aria-label="Thermostat group"]')?.selectedOptions[0]?.textContent || 'All thermostats';
       const from = boundary(params.get('from') || 'now-6h');
@@ -67,7 +67,7 @@
       sheet.getColumn(3).numFmt = 'yyyy-mm-dd hh:mm:ss.000';
       const info = workbook.addWorksheet('Selection');
       info.addRows([
-        ['Export scope', groupScope ? 'Current group' : 'Selected thermostat'],
+        ['Export scope', groupScope ? 'Current group' : 'Selected unit'],
         ['Group', useGroup ? groupName : ''],
         ['Thermostats', allThermostats ? 'All thermostats' : ids.join(', ')], ['From', params.get('from') || 'now-6h'],
         ['To', params.get('to') || 'now'], ['Time column timezone', 'UTC'],
@@ -96,45 +96,29 @@
       button.textContent = 'Download Excel';
     }
   }
+  const singleUnit = () => {
+    const selected = new URLSearchParams(location.search).getAll('var-thermostat').filter(Boolean);
+    return selected.length > 0 && !selected.includes('__group') && !selected.includes('$__all');
+  };
   function attach() {
-    if (!/^\/d\/unit-detail(?:\/|$)/.test(location.pathname)) return;
-    if (sessionStorage.getItem('thermostat-export-reopen') === 'yes') {
-      const row = document.querySelector('button[aria-label="Expand row Raw readings and Excel export"]');
-      if (row) { sessionStorage.removeItem('thermostat-export-reopen'); row.click(); }
-    }
-    document.querySelectorAll('[data-testid="data-testid header-container"]').forEach(header => {
-      if (header.querySelector('h2')?.textContent.trim() !== 'Raw readings' || header.querySelector('[data-thermostat-export]')) return;
-      const group = document.createElement('div');
-      group.dataset.thermostatExport = 'true';
-      group.style.cssText = 'display:flex;gap:8px;align-items:center;margin-left:8px;';
-      const scope = document.createElement('select');
-      scope.setAttribute('aria-label', 'Export scope');
-      scope.title = 'Both options export the selected time range. Current group exports all thermostats when All thermostats is selected.';
-      scope.style.cssText = 'display:inline-block;box-sizing:border-box;width:185px;height:32px;min-height:32px;font-size:14px;line-height:22px;appearance:auto;background:#202328;color:#eee;border:1px solid #72767d;border-radius:4px;padding:3px 8px;';
-      for (const [value, label] of [['thermostat', 'Selected thermostat'], ['group', 'Current group']]) {
-        const option = document.createElement('option'); option.value = value; option.textContent = label; scope.appendChild(option);
-      }
-      scope.value = new URLSearchParams(location.search).get('var-export_scope') === 'thermostat' ? 'thermostat' : 'group';
-      scope.addEventListener('change', () => {
-        const url = new URL(location.href);
-        url.searchParams.set('var-export_scope', scope.value);
-        sessionStorage.setItem('thermostat-export-reopen', 'yes');
-        location.assign(url.href);
-      });
-      scope.addEventListener('pointerdown', event => event.stopPropagation());
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = 'Download Excel';
-      button.title = 'Export the chosen scope and dashboard time range (.xlsx)';
-      button.style.cssText = 'border:1px solid #72767d;border-radius:4px;background:transparent;color:inherit;padding:4px 10px;cursor:pointer;white-space:nowrap;';
+    const slot = document.querySelector('[data-thermostat-export-slot]');
+    if (!slot) return;
+    const scope = { get value() { return singleUnit() ? 'thermostat' : 'group'; }, disabled: false };
+    let button = slot.querySelector('[data-thermostat-export]');
+    if (!button) {
       const status = document.createElement('span');
       status.setAttribute('role', 'status');
-      status.style.cssText = 'font-size:12px;max-width:360px;';
-      button.addEventListener('pointerdown', event => event.stopPropagation());
-      button.addEventListener('click', event => { event.stopPropagation(); download(button, status, scope); });
-      group.append(scope, button, status);
-      header.appendChild(group);
-    });
+      status.style.cssText = 'font-size:12px;color:#b5b8bf;max-width:300px;';
+      button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.thermostatExport = 'true';
+      button.style.cssText = 'height:34px;padding:0 16px;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;background:#3d71d9;color:#fff;border:1px solid #3d71d9;';
+      button.addEventListener('click', () => download(button, status, scope).finally(() => { button.textContent = label(); }));
+      slot.append(status, button);
+    }
+    const label = () => singleUnit() ? 'Download Excel (this unit)' : 'Download Excel (this group)';
+    if (!button.disabled && button.textContent !== label()) button.textContent = label();
+    button.title = 'Exports every reading for ' + (singleUnit() ? 'the selected unit' : 'all units in the current group') + ' in the dashboard time range (.xlsx).';
   }
   let pending = false;
   new MutationObserver(() => {

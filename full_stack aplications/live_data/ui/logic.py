@@ -10,10 +10,8 @@ from addresses import name_key
 INVENTORY_DIR = Path(os.getenv('V3_INVENTORY_DIR', '/inventory'))
 CONTROL_DIR = Path(os.getenv('V3_CONTROL_DIR', '/control'))
 INVENTORY = INVENTORY_DIR / 'devices.json'
-REPORT = INVENTORY_DIR / 'verification-report.json'
 DESIRED = CONTROL_DIR / 'desired.json'
 STATUS = CONTROL_DIR / 'collector-status.json'
-PROGRESS = CONTROL_DIR / 'verification-progress.json'
 
 def read_json(path, default=None):
     try:
@@ -74,7 +72,7 @@ def review_selected(report, selected):
 
 def approve(report, selected):
     if report.get('inventory_sha256') != inventory_hash() or time.time() - report.get('generated_at', 0) > 3600:
-        raise ValueError('Verification is stale; run it again')
+        raise ValueError('Verification is stale; run Verify Thermostats again')
     if read_json(STATUS, {}).get('polling') or read_json(DESIRED, {}).get('desired') == 'running':
         raise ValueError('Pause collection before changing inventory')
     changes = review_selected(report, selected)

@@ -94,6 +94,187 @@
       document.body.appendChild(dialog); dialog.showModal(); name.focus();
     } catch (error) { status.textContent = error.message; }
   }
+  function button(text, primary) {
+    const b = make('button', text); b.type = 'button';
+    b.style.cssText = 'height:32px;padding:0 14px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;' +
+      (primary ? 'background:#3d71d9;color:#fff;border:1px solid #3d71d9;' : 'background:transparent;color:#d8d9da;border:1px solid #474b53;');
+    b.addEventListener('mouseenter', () => { if (!b.disabled) b.style.filter = 'brightness(1.15)'; });
+    b.addEventListener('mouseleave', () => { b.style.filter = ''; });
+    return b;
+  }
+
+  /* ---------- Saved warnings (browser-local; passed to SQL via hidden custom_rules variable) ---------- */
+  const rulesKey = 'thermostat-data.warnings.v1';
+  const DEFAULT_RULES = [{ n: 'Cold and not heating', ro: 'below', rv: 65, oo: 'below', ov: 40, s: 'not_heating', min: 30 }];
+  const MODE_TEXT = { '0': 'Off', '1': 'Heat', '2': 'Cool', '3': 'Auto', not_off: 'anything but Off' };
+  const EXAMPLES = [
+    ['Mode is Heat but state is Cooling', { n: 'Heat mode but cooling', m: '1', s: 'cooling', min: 5 }],
+    ['Mode is Cool but state is Heating', { n: 'Cool mode but heating', m: '2', s: 'heating', min: 5 }],
+    ['Heat mode but room keeps getting colder', { n: 'Heat mode, room falling', m: '1', tr: 'falling', min: 30 }],
+    ['Cold room and not heating', { n: 'Cold and not heating', ro: 'below', rv: 65, oo: 'below', ov: 40, s: 'not_heating', min: 30 }],
+    ['Thermostat turned off while cold outside', { n: 'Off in cold weather', m: '0', oo: 'below', ov: 35, min: 0 }],
+    ['Too warm while cooling', { n: 'Warm while cooling', ro: 'above', rv: 76, s: 'cooling', min: 30 }],
+  ];
+  const STATE_TEXT = { heating: 'heating', cooling: 'cooling', idle: 'idle', not_heating: 'not heating', not_cooling: 'not cooling' };
+  const DURATIONS = [[0, 'Latest reading'], [5, '5 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [480, '8 hours']];
+  function durationText(m) { const d = DURATIONS.find(x => x[0] === m); return d && m ? d[1] : m + ' minutes'; }
+  function readRules() {
+    try {
+      const raw = localStorage.getItem(rulesKey);
+      if (raw === null) return DEFAULT_RULES.slice();
+      const v = JSON.parse(raw);
+      return Array.isArray(v) ? v.filter(r => r && typeof r.n === 'string') : DEFAULT_RULES.slice();
+    } catch { return DEFAULT_RULES.slice(); }
+  }
+  function describe(r) {
+    const parts = [];
+    if (r.ro) parts.push('room is ' + r.ro + ' ' + r.rv + '\u00b0F');
+    if (r.oo) parts.push('outside is ' + r.oo + ' ' + r.ov + '\u00b0F');
+    if (r.m !== undefined && r.m !== '') parts.push('mode is ' + MODE_TEXT[r.m]);
+    if (r.s) parts.push('state is ' + STATE_TEXT[r.s]);
+    if (r.tr) parts.push('room temperature is ' + r.tr);
+    if (!parts.length) return 'No conditions yet: choose at least one.';
+    const m = r.min === undefined ? 30 : r.min;
+    return 'Flag a unit when ' + parts.join(', and ') + (m === 0 ? ', based on the latest reading.' : ', for at least ' + durationText(m) + '.');
+  }
+  function applyRules(rules) {
+    localStorage.setItem(rulesKey, JSON.stringify(rules));
+    const url = new URL(location.href);
+    url.searchParams.set('var-custom_rules', JSON.stringify(rules));
+    location.assign(url.href);
+  }
+  function syncRulesToUrl() {
+    // Make the dashboard use this browser's saved warnings. Guarded so it can never loop.
+    const wanted = JSON.stringify(readRules());
+    const url = new URL(location.href);
+    const current = url.searchParams.get('var-custom_rules');
+    if (current === wanted) return;
+    if (current === null && wanted === JSON.stringify(DEFAULT_RULES)) return; // dashboard default already matches
+    const guard = 'thermostat-warnings-sync';
+    const last = Number(sessionStorage.getItem(guard) || 0);
+    if (Date.now() - last < 10000) return;
+    sessionStorage.setItem(guard, String(Date.now()));
+    url.searchParams.set('var-custom_rules', wanted);
+    location.replace(url.href);
+  }
+  function field(labelText, control, suffix) {
+    const wrap = make('label'); wrap.style.cssText = 'display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px;';
+    const l = make('span', labelText); l.style.cssText = 'width:230px;flex:0 0 230px;color:#c7c9ce;';
+    wrap.append(l, ...control);
+    if (suffix) { const s = make('span', suffix); s.style.color = '#8e9199'; wrap.append(s); }
+    return wrap;
+  }
+  const inputStyle = 'height:34px;background:#111217;color:#eee;border:1px solid #474b53;border-radius:6px;padding:4px 8px;font-size:14px;';
+  function sel(options, value) {
+    const s = make('select'); s.style.cssText = inputStyle + 'appearance:auto;min-width:150px;';
+    options.forEach(([v, t]) => { const o = make('option', t); o.value = v; s.appendChild(o); });
+    s.value = value ?? options[0][0]; return s;
+  }
+  function num(value, width) {
+    const n = make('input'); n.type = 'number'; n.step = '1'; n.style.cssText = inputStyle + 'width:' + (width || 80) + 'px;';
+    if (value !== undefined && value !== null) n.value = value; return n;
+  }
+  function warningEditor(index) {
+    const rules = readRules();
+    const existing = index === null ? null : rules[index];
+    const dialog = make('dialog');
+    dialog.style.cssText = 'width:620px;max-width:92vw;background:#181b1f;color:#eee;border:1px solid #474b53;border-radius:12px;padding:26px 28px;';
+    const form = make('form');
+    const h = make('h2', existing ? 'Edit warning' : 'New warning'); h.style.cssText = 'margin:0 0 4px;font-size:20px;';
+    const intro = make('p', 'Pick the conditions that matter. A unit is flagged in the Units table when ALL the conditions you choose stay true for the whole time period.');
+    intro.style.cssText = 'margin:0 0 14px;color:#a5a8b0;font-size:13px;line-height:1.45;';
+    const name = make('input'); name.required = true; name.maxLength = 60; name.placeholder = 'e.g. Cold and not heating';
+    name.style.cssText = inputStyle + 'flex:1;'; name.value = existing?.n || '';
+    const roomOp = sel([['', 'Any'], ['below', 'Below'], ['above', 'Above']], existing?.ro || '');
+    const roomVal = num(existing?.rv ?? 65);
+    const outOp = sel([['', 'Any'], ['below', 'Below'], ['above', 'Above']], existing?.oo || '');
+    const outVal = num(existing?.ov ?? 40);
+    const mode = sel([['', 'Any mode'], ['1', 'Heat'], ['2', 'Cool'], ['3', 'Auto'], ['0', 'Off'], ['not_off', 'Anything but Off']], existing?.m ?? '');
+    const trend = sel([['', 'Any'], ['rising', 'Rising'], ['falling', 'Falling']], existing?.tr || '');
+    const example = sel([['', 'Choose an example (optional)']].concat(EXAMPLES.map((e, i) => [String(i), e[0]])), '');
+    example.addEventListener('change', () => {
+      const ex = EXAMPLES[Number(example.value)]; if (!ex) return; const r = ex[1];
+      name.value = r.n; roomOp.value = r.ro || ''; if (r.rv !== undefined) roomVal.value = r.rv;
+      outOp.value = r.oo || ''; if (r.ov !== undefined) outVal.value = r.ov;
+      mode.value = r.m ?? ''; state.value = r.s || ''; trend.value = r.tr || ''; minutes.value = String(r.min);
+      update();
+    });
+    const state = sel([['', 'Anything'], ['not_heating', 'Not heating'], ['not_cooling', 'Not cooling'], ['heating', 'Heating'], ['cooling', 'Cooling'], ['idle', 'Idle']], existing?.s || '');
+    const current = existing?.min ?? 30;
+    const opts = DURATIONS.map(([v, t]) => [String(v), t]);
+    if (!DURATIONS.some(d => d[0] === current)) opts.push([String(current), current + ' minutes']);
+    const minutes = sel(opts, String(current));
+    const preview = make('div'); preview.style.cssText = 'margin:16px 0 6px;padding:12px 14px;background:#22252b;border-left:3px solid #3d71d9;border-radius:6px;font-size:14px;line-height:1.45;';
+    const error = make('p'); error.setAttribute('role', 'alert'); error.style.cssText = 'color:#ff7383;font-size:13px;min-height:18px;margin:6px 0;';
+    const toggle = () => { roomVal.style.visibility = roomOp.value ? 'visible' : 'hidden'; outVal.style.visibility = outOp.value ? 'visible' : 'hidden'; };
+    const build = () => {
+      const r = { n: name.value.trim() };
+      if (roomOp.value && roomVal.value !== '') { r.ro = roomOp.value; r.rv = Number(roomVal.value); }
+      if (outOp.value && outVal.value !== '') { r.oo = outOp.value; r.ov = Number(outVal.value); }
+      if (mode.value !== '') r.m = mode.value;
+      if (state.value) r.s = state.value;
+      if (trend.value) r.tr = trend.value;
+      r.min = Math.min(1440, Math.max(0, Math.round(Number(minutes.value))));
+      if (!Number.isFinite(r.min)) r.min = 30;
+      return r;
+    };
+    const update = () => { toggle(); preview.textContent = describe(build()); };
+    [name, roomOp, roomVal, outOp, outVal, mode, state, trend, minutes].forEach(c => c.addEventListener('input', update));
+    form.append(h, intro,
+      field('Start from an example', [example]),
+      field('Warning name', [name]),
+      field('Room temperature is', [roomOp, roomVal], '\u00b0F'),
+      field('Outside temperature is', [outOp, outVal], '\u00b0F (airport weather)'),
+      field('Mode (what a person set) is', [mode]),
+      field('State (what it is actually doing) is', [state]),
+      field('Room temperature trend is', [trend]),
+      field('How long before flagging', [minutes]),
+      preview, error);
+    const actions = make('div'); actions.style.cssText = 'display:flex;gap:10px;margin-top:10px;';
+    const save = button('Save warning', true); save.type = 'submit';
+    const cancel = button('Cancel', false); cancel.addEventListener('click', () => dialog.close());
+    actions.append(save, cancel);
+    if (existing) {
+      const del = button('Delete warning', false); del.style.marginLeft = 'auto'; del.style.color = '#ff7383';
+      del.addEventListener('click', () => {
+        if (confirm('Delete the warning "' + existing.n + '"?')) { const next = readRules(); next.splice(index, 1); dialog.close(); applyRules(next); }
+      });
+      actions.append(del);
+    }
+    form.append(actions);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const r = build();
+      if (!r.n) { error.textContent = 'Give the warning a name.'; return; }
+      if (!r.ro && !r.oo && r.m === undefined && !r.s && !r.tr) { error.textContent = 'Choose at least one condition.'; return; }
+      const next = readRules();
+      if (next.some((x, i) => i !== index && x.n.toLowerCase() === r.n.toLowerCase())) { error.textContent = 'A warning with that name already exists.'; return; }
+      if (index === null) next.push(r); else next[index] = r;
+      try { dialog.close(); applyRules(next); } catch { error.textContent = 'Browser storage is unavailable. The warning was not saved.'; }
+    });
+    update();
+    dialog.appendChild(form); dialog.addEventListener('close', () => dialog.remove());
+    document.body.appendChild(dialog); dialog.showModal(); name.focus();
+  }
+  function warningsRow() {
+    const row = make('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;padding-top:12px;border-top:1px solid #2c3038;';
+    const label = make('span', 'Your warnings'); label.style.cssText = 'font-size:13px;color:#b5b8bf;font-weight:500;margin-right:4px;';
+    row.appendChild(label);
+    const rules = readRules();
+    if (!rules.length) { const none = make('span', 'None yet.'); none.style.cssText = 'font-size:13px;color:#8e9199;'; row.appendChild(none); }
+    rules.forEach((r, i) => {
+      const chip = make('button', '\u26a0 ' + r.n); chip.type = 'button'; chip.title = describe(r) + ' Click to edit or delete.';
+      chip.style.cssText = 'height:30px;padding:0 12px;border-radius:15px;font-size:13px;cursor:pointer;background:#3a2328;color:#ffb3bd;border:1px solid #6b3540;';
+      chip.addEventListener('click', () => warningEditor(i));
+      row.appendChild(chip);
+    });
+    const add = button('+ New warning', true); add.style.height = '30px';
+    add.addEventListener('click', () => warningEditor(null));
+    const hint = make('small', 'Flagged units appear at the top of the Units table.'); hint.style.cssText = 'font-size:12px;color:#8e9199;margin-left:6px;';
+    row.append(add, hint);
+    return row;
+  }
+
   function attach() {
     // The configured home dashboard is also served at / before dashboard navigation.
     const isThermostatDashboard = location.pathname === '/' || /^\/d\/(?:unit-detail|default-home-dashboard)(?:\/|$)/.test(location.pathname);
@@ -101,21 +282,29 @@
     const main = document.querySelector('main');
     if (!main || !main.querySelector('[role="combobox"]')) return;
     const bar = make('div'); bar.dataset.thermostatGroups = 'true';
-    bar.style.cssText = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid #444;';
-    const label = make('label', 'Group ');
-    const select = make('select'); select.setAttribute('aria-label', 'Thermostat group');
-    select.style.cssText = 'display:inline-block;box-sizing:border-box;width:220px;height:34px;min-height:34px;line-height:22px;font-size:14px;appearance:auto;background:#202328;color:#eee;border:1px solid #72767d;border-radius:4px;padding:4px 8px;max-width:240px;vertical-align:middle;';
+    bar.style.cssText = 'display:flex;flex-direction:column;gap:12px;margin:12px 16px 4px;padding:14px 18px;' +
+      'background:#1c1f25;border:1px solid #2c3038;border-radius:10px;';
+    const top = make('div'); top.style.cssText = 'display:flex;align-items:center;gap:20px;flex-wrap:wrap;';
+    const brand = make('div');
+    const title = make('div', 'Thermostat Monitor'); title.style.cssText = 'font-size:17px;font-weight:600;color:#fff;line-height:1.2;';
+    const sub = make('div', 'Mizzou General Services'); sub.style.cssText = 'font-size:12px;color:#8e9199;';
+    brand.append(title, sub);
+    const groupBox = make('div'); groupBox.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto;min-width:0;';
+    const label = make('label', 'Group'); label.style.cssText = 'font-size:13px;color:#b5b8bf;font-weight:500;';
+    const select = make('select'); select.setAttribute('aria-label', 'Thermostat group'); select.id = 'thermostat-group-select';
+    label.htmlFor = select.id;
+    select.style.cssText = 'box-sizing:border-box;width:200px;height:34px;font-size:14px;appearance:auto;background:#111217;color:#eee;border:1px solid #474b53;border-radius:6px;padding:4px 8px;';
     const all = make('option', 'All thermostats'); all.value = ''; select.appendChild(all);
     const groups = read();
     groups.forEach(group => { const option = make('option', group.name); option.value = group.id; select.appendChild(option); });
     select.value = activeId() || '';
     select.addEventListener('change', () => apply(groups.find(g => g.id === select.value)));
-    label.appendChild(select);
-    const status = make('span'); status.setAttribute('role', 'status');
-    const create = make('button', 'Create group'); create.type = 'button'; create.addEventListener('click', () => editor(null, status));
-    const edit = make('button', 'Edit group'); edit.type = 'button'; edit.disabled = !select.value;
+    const status = make('span'); status.setAttribute('role', 'status'); status.style.cssText = 'font-size:12px;color:#f2cc0c;';
+    const create = button('+ New group', false); create.addEventListener('click', () => editor(null, status));
+    const edit = button('Edit', false); edit.disabled = !select.value;
     edit.addEventListener('click', () => editor(read().find(g => g.id === select.value), status));
-    const remove = make('button', 'Delete group'); remove.type = 'button'; remove.disabled = !select.value;
+    const remove = button('Delete', false); remove.disabled = !select.value;
+    [edit, remove].forEach(b => { if (b.disabled) { b.style.opacity = '0.45'; b.style.cursor = 'default'; } });
     remove.addEventListener('click', () => {
       const group = read().find(g => g.id === select.value);
       if (group && confirm('Delete the saved group "' + group.name + '"?')) {
@@ -123,9 +312,13 @@
         catch { status.textContent = 'Could not update browser storage.'; }
       }
     });
-    const hint = make('small', 'Saved in this browser. Groups filter the Thermostat dropdown.');
-    bar.append(label, create, edit, remove, hint, status); main.prepend(bar);
+    groupBox.append(label, select, create, edit, remove, status);
+    const exportSlot = make('div'); exportSlot.dataset.thermostatExportSlot = 'true';
+    exportSlot.style.cssText = 'margin-left:auto;display:flex;align-items:center;gap:10px;flex:0 0 auto;';
+    top.append(brand, groupBox, exportSlot);
+    bar.append(top, warningsRow()); main.prepend(bar);
   }
+  if (/^\/d\/unit-detail(?:\/|$)/.test(location.pathname)) syncRulesToUrl();
   let pending = false;
   new MutationObserver(() => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; attach(); }); } }).observe(document.body, { childList: true, subtree: true });
   attach();

@@ -1,21 +1,25 @@
 """Local operator UI; all network checks require an explicit POST."""
 import asyncio
 import hmac
-import ipaddress
 import os
 import secrets
 import threading
+import ipaddress
 import time
 from datetime import datetime, timezone
+from hashlib import sha256
+import json
 from pathlib import Path
 
 import httpx
 import psycopg
 from flask import Flask, abort, redirect, render_template, request, session, url_for
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from addresses import settings
+from addresses import name_key, settings
 from start import validate_live_inventory
-from verify_candidates import fetch_feed, verify
+from verify_candidates import fetch_feed
+from reliability import MAX_BODY, PollError, fetch_info
 import logic
 
 app = Flask(__name__)
@@ -32,7 +36,11 @@ app.config.update(
     SEND_FILE_MAX_AGE_DEFAULT=0 if os.getenv('UI_TEMPLATE_RELOAD') == 'YES' else None,
 )
 lock = threading.Lock()
-running = False
+verification_lock = threading.Lock()
+verification_progress = (0, 0)
+FEED_CHECK = logic.CONTROL_DIR / "feed-check.json"
+VERIFICATION = logic.CONTROL_DIR / "roster-verification.json"
+ROSTER = logic.INVENTORY_DIR / "known-thermostats.json"
 
 def csrf():
     if 'csrf' not in session:
@@ -59,58 +67,135 @@ def config():
 def feed_options(inv):
     return settings({'devices': inv['devices'], 'address_updates': inv.get('address_updates', {})})
 
-def feed_check_status(count=None, *, failed=False):
-    path = logic.PROGRESS.with_name('feed-check.json')
-    with lock:
-        status = logic.read_json(path, {})
-        previous = logic.read_json(logic.PROGRESS, {}).get('feed_status', '')
-        if 'count' not in status and previous.endswith(' entries received'):
-            legacy_count = previous.removesuffix(' entries received')
-            if legacy_count.isdecimal():
-                status['count'] = int(legacy_count)
-        if failed or count is not None:
-            status['state'] = 'unreachable' if failed else 'available'
-            if not failed:
-                status['count'] = count
-                status['checked_at'] = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
-            logic.atomic_json(path, status)
-        return status
-
 async def get_feed(inv):
     async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
-        feed, source_at = await fetch_feed(client, feed_options(inv))
-    return feed, source_at
+        return await fetch_feed(client, feed_options(inv))
 
-def verification_job():
-    global running
+
+def address_status():
     try:
-        inv = config()
-        raw_hash = logic.inventory_hash()
-        opts = feed_options(inv)
-        async def run():
-            async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
-                try:
-                    feed, source = await fetch_feed(client, opts)
-                except Exception:
-                    feed_check_status(failed=True)
-                    raise
-                feed_check_status(len(feed))
-                logic.atomic_json(logic.PROGRESS, {'state':'verifying','done':0,'total':len(feed),'feed_status':f'{len(feed)} entries received'})
-                def progress(done,total,row):
-                    logic.atomic_json(logic.PROGRESS, {'state':'verifying','done':done,'total':total,'feed_status':f'{len(feed)} entries received'})
-                results = await verify(feed, inv['devices'], client=client, progress=progress,
-                                       allowed_networks=opts['allowed_networks'])
-                return source, results
-        source, results = asyncio.run(run())
-        if raw_hash != logic.inventory_hash():
-            raise ValueError('Inventory changed during verification; run again')
-        logic.atomic_json(logic.REPORT, {'source_at':source,'generated_at':time.time(),'inventory_sha256':raw_hash,'results':results})
-        logic.atomic_json(logic.PROGRESS, {'state':'complete','done':len(results),'total':len(results),'feed_status':f'{len(results)} candidates checked','finished_at':time.time()})
-    except Exception as exc:
-        logic.atomic_json(logic.PROGRESS, {'state':'failed','error':str(exc)[:200]})
-    finally:
-        with lock:
-            running = False
+        with psycopg.connect(connect_timeout=2) as db:
+            return dict(db.execute("SELECT thermostat_id, payload FROM thermostat_address_status").fetchall())
+    except psycopg.Error:
+        return {}
+
+
+def known_thermostats(inventory, snapshot, statuses, health):
+    current = snapshot.get('rows', {})
+    history = snapshot.get('last_seen', {})
+    approved = {device['thermostat_id']: device for device in inventory.get('devices', [])}
+    updates_enabled = (inventory.get('address_updates', {}).get('enabled') is True
+                       and os.getenv('ENABLE_ADDRESS_UPDATES') == 'YES')
+    rows = []
+    for known in logic.read_json(ROSTER, []):
+        row = dict(known)
+        unit = row['thermostat_id']
+        mac = row['mac_address']
+        device = approved.get(unit, {})
+        expected = row.get('api_name') or (device.get('expected_api_name') if device.get('mac_address') == mac else None)
+        is_approved = (device.get('active', True) and device.get('mac_address') == mac
+                       and expected and name_key(device.get('expected_api_name', '')) == name_key(expected))
+        stored = statuses.get(unit, {}) if is_approved else {}
+        if stored.get('identity') != [mac, device.get('expected_api_name')]:
+            stored = {}
+        observation = current.get(mac, {})
+        last_seen = history.get(mac, {})
+        accepted = stored.get('accepted_ip')
+        previous = stored.get('previous_ip')
+        last_ip = (accepted or previous or device.get('ip_address')) if is_approved else None
+        last_ip = last_ip or row.get('ip_address')
+        reported_ip = observation.get('ip')
+        if status_current := stored.get('source_at', 0) >= snapshot.get('source_at', 0):
+            candidate = stored.get('candidate_ip')
+        else:
+            candidate = reported_ip if reported_ip and reported_ip != last_ip else None
+        state = 'Not checked yet'
+        snapshot_time = snapshot.get('source_at', 0)
+        if is_approved and updates_enabled and status_current and stored.get('dynamic'):
+            outcome = stored.get('outcome', '')
+            state = {
+                'verified': 'Verified', 'timeout': 'Timed out',
+                'connection_failure': 'Connection failed',
+                'name_mismatch': 'Name mismatch',
+                'missing': 'Missing from feed',
+                'network_not_approved': 'Address outside approved network or inactive',
+                'pending': 'Pending verification',
+            }.get(outcome, outcome.replace('_', ' ').capitalize() or state)
+            if outcome == 'name_mismatch' and stored.get('reported_name'):
+                state += f" (expected {expected}, got {stored['reported_name']})"
+        elif snapshot.get('state') == 'ambiguous':
+            state = 'Ambiguous feed snapshot'
+        elif snapshot_time:
+            state = 'Unchanged' if reported_ip == last_ip and reported_ip else 'Missing from feed'
+        if candidate and (not (stored.get('candidate_ip') == candidate and status_current and
+                               stored.get('outcome') not in (None, 'pending'))
+                          or not updates_enabled or health['collector'] != 'polling'):
+            if not expected:
+                state = 'Expected API name incomplete'
+            elif not is_approved:
+                state = 'Pending verification (polling approval required)'
+            elif not updates_enabled:
+                state = 'Pending verification (address updater disabled)'
+            elif health['collector'] != 'polling':
+                state = 'Pending verification (collector paused or unavailable)'
+            else:
+                state = 'Pending verification'
+        if not unit:
+            state = 'Unit pairing unconfirmed'
+        elif not expected and not candidate:
+            state = 'Expected API name incomplete'
+        row.update(api_name=expected, last_ip=last_ip, candidate_ip=candidate,
+                   last_seen=last_seen.get('source_at') or stored.get('last_seen'),
+                   apname=last_seen.get('apname') or row.get('apname'),
+                   address_status=state, approved=bool(is_approved))
+        rows.append(row)
+    return rows
+
+
+def approval_report():
+    """Use the saved endpoint verification as the source of approval proposals."""
+    inv = config()
+    opts = feed_options(inv)
+    networks = [ipaddress.ip_network(network) for network in opts['allowed_networks']]
+    existing_ids = {device['thermostat_id'] for device in inv['devices']}
+    existing_macs = {(device.get('mac_address') or '').lower() for device in inv['devices']}
+    verification = logic.read_json(VERIFICATION, {})
+    checked_at = verification.get('checked_at', 0)
+    if time.time() - checked_at > 3600:
+        raise ValueError('Run Verify Thermostats before approving devices.')
+    verified_results = verification.get('results', {})
+    proposals = []
+    for row in logic.read_json(ROSTER, []):
+        if row.get('thermostat_id') in existing_ids or row['mac_address'] in existing_macs:
+            continue
+        checked = verified_results.get(row['mac_address'], {})
+        if (not row.get('thermostat_id') or not row.get('api_name')
+                or checked.get('status') != 'Verified'
+                or checked.get('unit') != row['thermostat_id']
+                or checked.get('expected') != row['api_name']):
+            continue
+        address = ipaddress.IPv4Address(checked['ip'])
+        if any(address in network for network in networks):
+            proposals.append({**row, 'status': 'verified_proposal',
+                              'ip_address': str(address),
+                              'apname': checked.get('apname') or row.get('apname') or ''})
+    return {'generated_at': checked_at, 'inventory_sha256': logic.inventory_hash(),
+            'results': proposals}
+
+
+def approval_digest(report):
+    return sha256(json.dumps(report, sort_keys=True).encode()).hexdigest()
+
+
+def approval_signer():
+    return URLSafeTimedSerializer(app.secret_key, salt='v3-inventory-approval')
+
+
+def format_timestamp(timestamp):
+    if not timestamp:
+        return ''
+    return datetime.fromtimestamp(timestamp, timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+
 
 def health():
     status = logic.read_json(logic.STATUS, {})
@@ -131,103 +216,232 @@ def health():
 
 @app.get('/')
 def index():
-    report = logic.read_json(logic.REPORT, {})
-    return render_template('index.html', csrf=csrf(), rows=report.get('results', []),
-                                  health=health(), progress=logic.read_json(logic.PROGRESS, {}),
-                                  feed_check_status=feed_check_status(),
-                                  grafana_port=os.getenv('GRAFANA_PORT', '3004'),
-                                  message=request.args.get('message','')[:200], error=request.args.get('error')=='1',
-                                  preview_error=request.args.get('source')=='preview' and request.args.get('error')=='1')
+    snapshot = logic.read_json(FEED_CHECK, {})
+    inventory = logic.read_json(logic.INVENTORY, {})
+    current_health = health()
+    rows = known_thermostats(inventory, snapshot, address_status(), current_health)
+    verification = logic.read_json(VERIFICATION, {})
+    for row in rows:
+        checked = verification.get('results', {}).get(row['mac_address'], {})
+        if checked.get('unit') == row['thermostat_id'] and checked.get('expected') == row.get('api_name'):
+            row['verification_status'] = checked.get('status')
+            row['verified_ip'] = checked.get('ip')
+            row['reported_name'] = checked.get('reported')
+    try:
+        eligible_macs = {row['mac_address'] for row in approval_report()['results']}
+        approval_message = 'No newly verified units are eligible for approval.'
+    except ValueError as exc:
+        eligible_macs = set()
+        approval_message = str(exc)
+    return render_template('index.html', csrf=csrf(), rows=rows, health=current_health,
+                           snapshot=snapshot, format_timestamp=format_timestamp,
+                           verification=verification, approval_message=approval_message,
+                           eligible_macs=eligible_macs, grafana_port=os.getenv('GRAFANA_PORT', '3004'),
+                           message=request.args.get('message', '')[:200], error=request.args.get('error') == '1',
+                           preview_error=request.args.get('source') == 'preview')
 
-@app.get('/progress')
-def progress_status():
-    return logic.read_json(logic.PROGRESS, {})
+
+async def verify_roster(roster, observations, opts):
+    networks = [ipaddress.ip_network(network) for network in opts['allowed_networks']]
+    slots = asyncio.Semaphore(24)
+
+    async def check(client, mac):
+        row = roster[mac]
+        expected = row.get('api_name')
+        result = {'unit': row.get('thermostat_id'), 'mac': mac, 'expected': expected}
+        observation = observations.get(mac)
+        if not observation or time.time() - observation['source_at'] > opts['freshness_seconds']:
+            return {**result, 'status': 'Missing from current feed'}
+        address = ipaddress.ip_address(observation['ip'])
+        result['ip'] = str(address)
+        result['source_at'] = observation['source_at']
+        result['apname'] = observation.get('apname')
+        if address.version != 4 or observation['state'] != 'Run' or not any(address in net for net in networks):
+            return {**result, 'status': 'Address not eligible for verification'}
+        try:
+            async with slots:
+                name, _, _ = await fetch_info(client, f'http://{address}/query/info', 4, 2)
+        except PollError as exc:
+            labels = {'timeout': 'Timed out', 'network_error': 'Could not connect',
+                      'parse_error': 'Invalid API response'}
+            status = labels.get(exc.outcome, exc.outcome.replace('_', ' ').upper()
+                                if exc.outcome.startswith('http_') else 'Request failed')
+            return {**result, 'status': status}
+        if not row.get('thermostat_id') or not expected:
+            status = 'Responded; identity unconfirmed'
+        else:
+            status = 'Verified' if name_key(name) == name_key(expected) else 'Name mismatch'
+        return {**result, 'reported': name, 'status': status}
+
+    async def check_and_count(client, mac):
+        global verification_progress
+        result = await check(client, mac)
+        done, total = verification_progress
+        verification_progress = (done + 1, total)
+        return result
+
+    async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
+        checks = await asyncio.gather(*(check_and_count(client, mac) for mac in roster))
+        return dict(zip(roster, checks))
+
+
+@app.post('/verify')
+def verify_units():
+    global verification_progress
+    roster = {row['mac_address']: row for row in logic.read_json(ROSTER, [])}
+    if not roster:
+        return {'error': 'No devices in the roster.'}, 400
+    snapshot = logic.read_json(FEED_CHECK, {})
+    if snapshot.get('state') != 'available':
+        return {'error': 'Run Check Addresses in Readiness to get a current feed snapshot.'}, 409
+    if not verification_lock.acquire(blocking=False):
+        return {'error': 'A verification check is already running.'}, 409
+    verification_progress = (0, len(roster))
+    try:
+        opts = feed_options(config())
+        checked_at = time.time()
+        results = asyncio.run(verify_roster(roster, snapshot.get('rows', {}), opts))
+        with lock:
+            logic.atomic_json(VERIFICATION, {'checked_at': checked_at, 'results': results})
+    except (ValueError, KeyError):
+        return {'error': 'The feed snapshot or collector configuration is invalid. Run Check Addresses again.'}, 400
+    finally:
+        verification_lock.release()
+    return {'checked': len(results)}
+
+
+UNIT_QUERIES = {'api': '/', 'info': '/query/info', 'sensors': '/query/sensors',
+                'runtimes': '/query/runtimes', 'alerts': '/query/alerts'}
+
+
+@app.post('/unit-query')
+def unit_query():
+    mac = request.form.get('mac')
+    path = UNIT_QUERIES.get(request.form.get('query'))
+    if path is None or not any(row['mac_address'] == mac and row.get('thermostat_id')
+                               for row in logic.read_json(ROSTER, [])):
+        return {'error': 'Choose a known unit and a listed query.'}, 400
+    snapshot = logic.read_json(FEED_CHECK, {})
+    row = snapshot.get('rows', {}).get(mac)
+    try:
+        opts = feed_options(config())
+        if (snapshot.get('state') != 'available' or not row or row.get('state') != 'Run'
+                or time.time() - row['source_at'] > opts['freshness_seconds']):
+            return {'error': 'No current IP for this unit. Run Check Addresses in Readiness.'}, 409
+        address = ipaddress.IPv4Address(row['ip'])
+        if not any(address in ipaddress.ip_network(net) for net in opts['allowed_networks']):
+            return {'error': 'The unit IP is outside the approved thermostat networks.'}, 400
+    except (ValueError, KeyError, TypeError):
+        return {'error': 'The saved address or collector configuration is invalid.'}, 400
+
+    async def query():
+        async with asyncio.timeout(5):
+            async with httpx.AsyncClient(follow_redirects=False, trust_env=False,
+                                         timeout=httpx.Timeout(5, connect=2)) as client:
+                async with client.stream('GET', f'http://{address}{path}') as response:
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        if len(body) + len(chunk) > MAX_BODY:
+                            return {'error': 'Response exceeded the size limit.'}, 502
+                        body.extend(chunk)
+                    try:
+                        output = json.dumps(json.loads(body), indent=2, ensure_ascii=False)
+                    except (ValueError, UnicodeError):
+                        output = body.decode('utf-8', errors='replace')
+                    return {'status': response.status_code, 'ip': str(address),
+                            'path': path, 'output': output}, 200
+    try:
+        return asyncio.run(query())
+    except (TimeoutError, httpx.TimeoutException):
+        return {'error': 'The query timed out.'}, 504
+    except httpx.RequestError:
+        return {'error': 'Could not connect to the thermostat.'}, 502
+
+
+@app.get('/verify-progress')
+def verify_progress():
+    done, total = verification_progress
+    return {'done': done, 'total': total, 'running': verification_lock.locked()}
+
 
 @app.post('/feed-check')
 def feed_check():
-    try:
-        feed, _ = asyncio.run(get_feed(config()))
-        feed_check_status(len(feed))
-        return redirect(url_for('index', message=f'Thermostat Address Feed Available: {len(feed)} entries'))
-    except Exception as exc:
-        feed_check_status(failed=True)
-        return redirect(url_for('index', message=str(exc)[:180] or 'Thermostat address feed could not be reached.', error=1))
-
-@app.post('/verify')
-def start_verify():
-    global running
     with lock:
-        if running:
-            return redirect(url_for('index', message='Verification already running', error=1))
-        running = True
-    logic.atomic_json(logic.PROGRESS, {'state':'starting','done':0,'total':0})
-    threading.Thread(target=verification_job, daemon=True).start()
-    return redirect(url_for('index', message='Verification started'))
+        snapshot = logic.read_json(FEED_CHECK, {})
+        try:
+            feed, source_at = asyncio.run(get_feed(config()))
+            if source_at < snapshot.get('source_at', 0):
+                raise ValueError('out-of-order feed')
+            known_macs = {row['mac_address'] for row in logic.read_json(ROSTER, [])}
+            matched = {mac: row for mac, row in feed.items() if mac in known_macs}
+            if source_at == snapshot.get('source_at') and matched != snapshot.get('rows'):
+                raise ValueError('conflicting snapshot with same timestamp')
+        except (ValueError, httpx.HTTPError, TimeoutError) as exc:
+            detail = str(exc)[:160]
+            ambiguous = 'conflicting' in detail or 'duplicate' in detail
+            snapshot.update(state='ambiguous' if ambiguous else 'unreachable', error=detail)
+            logic.atomic_json(FEED_CHECK, snapshot)
+            return redirect(url_for('index', message='Ambiguous feed snapshot' if ambiguous else 'Feed unreachable', error=1))
+        history = {**snapshot.get('last_seen', {}), **matched}
+        snapshot = dict(state='available', checked_at=time.time(), source_at=source_at,
+                        count=len(feed), rows=matched, last_seen=history)
+        logic.atomic_json(FEED_CHECK, snapshot)
+    return redirect(url_for('index', message=f'Found addresses for {len(matched)} of {len(known_macs)} known thermostats'))
 
-@app.post('/test-connection')
-def test_connection():
-    rows = logic.read_json(logic.REPORT, {}).get('results', [])
-    index = request.form.get('row', type=int)
-    if index is None or not 0 <= index < len(rows):
-        return {'message': 'Result unavailable. Refresh the page.'}, 400
-    row = rows[index]
-    if row.get('ip_address') != request.form.get('ip'):
-        return {'message': 'Result changed. Refresh the page.'}, 409
-    try:
-        address = ipaddress.IPv4Address(row['ip_address'])
-        networks = feed_options(config())['allowed_networks']
-        if not any(address in ipaddress.ip_network(network) for network in networks):
-            return {'message': 'IP outside the approved thermostat networks.'}, 400
-    except (ValueError, KeyError, TypeError):
-        return {'message': 'Invalid IP or thermostat network configuration.'}, 400
-    try:
-        with httpx.Client(follow_redirects=False, trust_env=False, timeout=httpx.Timeout(4, connect=2)) as client:
-            with client.stream('GET', f'http://{address}/query/info') as response:
-                if response.status_code == 200:
-                    return {'message': 'Connected', 'status': 'success'}
-                return {'message': f'Responded with HTTP {response.status_code}', 'status': 'error'}
-    except httpx.TimeoutException:
-        return {'message': 'No response (timed out)', 'status': 'error'}
-    except httpx.RequestError:
-        return {'message': 'Could not connect', 'status': 'error'}
 
 @app.post('/preview')
 def preview():
     try:
         selected = request.form.getlist('mac')
         if not selected:
-            raise ValueError('Select at least one verified thermostat before previewing approvals.')
-        report = logic.read_json(logic.REPORT, {})
-        if report.get('inventory_sha256') != logic.inventory_hash():
-            raise ValueError('Inventory changed; verify again')
-        changes = logic.review_selected(report, selected)
-        session['approval_selection'] = selected
-        session['approval_report_at'] = report.get('generated_at')
-        return render_template('approval.html', changes=changes, csrf=csrf())
+            raise ValueError('Select at least one eligible thermostat before previewing approvals.')
+        with lock:
+            report = approval_report()
+            changes = logic.review_selected(report, selected)
+        preview_token = approval_signer().dumps({
+            'selected': selected, 'digest': approval_digest(report), 'csrf': csrf(),
+        })
+        return render_template('approval.html', changes=changes, csrf=csrf(),
+                               preview_token=preview_token)
     except (ValueError, KeyError) as exc:
         return redirect(url_for('index', message=str(exc), error=1, source='preview'))
 
 @app.post('/approve')
 def approve():
+    preview_token = request.form.get('preview_token', '')
+    changes = []
     try:
-        if request.form.get('confirmation') != 'APPROVE':
-            raise ValueError('Type APPROVE to confirm')
-        report = logic.read_json(logic.REPORT, {})
-        if report.get('generated_at') != session.get('approval_report_at'):
-            raise ValueError('Report changed; review again')
-        changes = logic.approve(report, session.pop('approval_selection', []))
+        pending = approval_signer().loads(preview_token, max_age=3600)
+        if pending['csrf'] != csrf():
+            raise ValueError('The preview belongs to another session. Preview the approvals again.')
+        with lock:
+            report = approval_report()
+            if approval_digest(report) != pending['digest']:
+                raise ValueError('Verification, inventory, or roster changed. Preview the approvals again.')
+            changes = logic.review_selected(report, pending['selected'])
+            if request.form.get('confirmation') != 'APPROVE':
+                raise ValueError('Type APPROVE to confirm.')
+            changes = logic.approve(report, pending['selected'])
         return redirect(url_for('index', message=f'Approved {len(changes)} selected proposals; collection remains paused'))
+    except BadSignature:
+        error = 'The approval preview expired or is missing. Open a fresh preview in Known Thermostats.'
     except (ValueError, KeyError) as exc:
-        return redirect(url_for('index', message=str(exc), error=1))
+        error = str(exc)
+    except OSError as exc:
+        app.logger.exception('Failed to save approved inventory')
+        error = f'Could not save inventory/devices.json: {exc.strerror or type(exc).__name__}.'
+    return render_template('approval.html', changes=changes, csrf=csrf(),
+                           preview_token=preview_token, approval_error=error), 400
 
 @app.post('/control/<value>')
 def control(value):
     if value not in ('running','paused'):
         abort(404)
     try:
-        if value == 'running':
-            validate_live_inventory(logic.INVENTORY)
-        logic.set_desired(value)
+        with lock:
+            if value == 'running':
+                validate_live_inventory(logic.INVENTORY)
+            logic.set_desired(value)
         return redirect(url_for('index', message='Collection '+('start requested' if value=='running' else 'pause requested')))
     except (ValueError, OSError) as exc:
         return redirect(url_for('index', message=str(exc)[:180], error=1))

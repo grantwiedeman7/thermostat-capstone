@@ -8,16 +8,16 @@
     <script src="{{ url_for('static', filename='main.js') }}" defer></script>
 </head>
 <body>
-    <header class="site-header"><div class="header-inner"><span class="brand-mark" aria-hidden="true">T</span><span class="brand-name">Thermostat Collector</span><span class="header-label">Operator Center</span></div></header>
-    <div class="section-bar"><div class="section-bar-inner">Collector Center</div></div>
+    <header class="site-header"><div class="header-inner"><span class="brand-mark" aria-hidden="true">MUFO</span><span class="brand-name">Thermostat Collector</span><span class="header-label">Operator Center</span></div></header>
+    <div class="section-bar"><div class="section-bar-inner"></div></div>
     <main class="container">
         <p class="intro">Check devices, review identities, and control collection.</p>
         {% if message %}<p class="message {{ 'error' if error else 'success' }}" role="alert">{{ message }}</p>{% endif %}
 
         <nav class="tile-grid" aria-label="Collector tasks">
             <button class="task-tile" type="button" data-panel="readiness" aria-controls="readiness" aria-expanded="false"><span class="tile-title">Readiness</span><span class="tile-icon" aria-hidden="true">◉</span><span class="tile-summary">Database: {{ health.db }}<br>Collector: {{ health.collector }}</span></button>
-            <button class="task-tile" type="button" data-panel="verify" aria-controls="verify" aria-expanded="false"><span class="tile-title">Verify Thermostats</span><span class="tile-icon" aria-hidden="true">✓</span><span class="tile-summary" id="verify-tile-status">{{ progress.done or 0 }}/{{ progress.total or 0 }} checked · {{ progress.state or 'idle' }}</span></button>
-            <button class="task-tile" type="button" data-panel="results" aria-controls="results" aria-expanded="false"><span class="tile-title">Review and Approve</span><span class="tile-icon" aria-hidden="true">▤</span><span class="tile-summary">{{ rows|length }} verification results</span></button>
+            <button class="task-tile" type="button" data-panel="verify" aria-controls="verify" aria-expanded="false"><span class="tile-title">Verify Thermostats</span><span class="tile-icon" aria-hidden="true">✓</span><span class="tile-summary">Check responses and reported names</span></button>
+            <button class="task-tile" type="button" data-panel="results" aria-controls="results" aria-expanded="false"><span class="tile-title">Known Thermostats</span><span class="tile-icon" aria-hidden="true">▤</span><span class="tile-summary">{{ rows|length }} devices</span></button>
             <button class="task-tile" type="button" data-panel="collection" aria-controls="collection" aria-expanded="false"><span class="tile-title">Collection Controls</span><span class="tile-icon" aria-hidden="true">⏻</span><span class="tile-summary">Desired state: {{ health.desired }}</span></button>
             <a class="task-tile" href="http://127.0.0.1:{{ grafana_port }}" target="_blank" rel="noopener noreferrer" aria-label="Open Grafana to view readings in a new tab"><span class="tile-title">Grafana</span><span class="tile-icon" aria-hidden="true">▥</span><span class="tile-summary">View stored readings and trends</span></a>
         </nav>
@@ -25,53 +25,123 @@
         <section class="detail-panel" id="readiness" aria-labelledby="readiness-heading" hidden>
             <h2 id="readiness-heading">Readiness</h2>
             <div class="status-grid"><p><strong>Database</strong><span>{{ health.db }}</span></p><p><strong>Data Collector</strong><span>{{ health.collector }}</span></p></div>
+            <h3>Check Thermostats</h3>
             <p class="feed-status">
-                <strong>Thermostat Address Feed:</strong>
-                {% if feed_check_status.state == 'unreachable' %}Feed unreachable
-                {% elif feed_check_status.state == 'available' %}Available at last check
+                {% if snapshot.state == 'unreachable' %}Feed unreachable
+                {% elif snapshot.state == 'ambiguous' %}Ambiguous feed snapshot
+                {% elif snapshot.state == 'available' %}Feed available at last check
                 {% else %}No recent check{% endif %}
-                <span id="feed-spinner" class="spinner" role="status" aria-label="Checking thermostat address feed" hidden></span>
+                <span id="feed-spinner" class="spinner" role="status" aria-label="Checking IP addresses" hidden></span>
             </p>
-            {% if feed_check_status.count is defined %}
-            <p class="note">Last successful check: {{ feed_check_status.count }} entries{% if feed_check_status.checked_at %} at {{ feed_check_status.checked_at }}{% else %} (time unavailable){% endif %}.</p>
+            {% if snapshot.error %}<p>{{ snapshot.error }}</p>{% endif %}
+            {% if snapshot.checked_at %}
+            <p class="note">Last successful check: {{ snapshot.count }} feed entries<br>
+                <time id="last-feed-check" data-epoch="{{ snapshot.checked_at }}">{{ format_timestamp(snapshot.checked_at) }}</time>
+            </p>
             {% endif %}
-            <form id="feed-check-form" method="post" action="{{ url_for('feed_check') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Check Thermostat Address Feed</button></form>
+            <form id="feed-check-form" method="post" action="{{ url_for('feed_check') }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button type="submit">Check Addresses</button>
+            </form>
         </section>
 
         <section class="detail-panel" id="verify" aria-labelledby="verify-heading" hidden>
-            <h2 id="verify-heading">Verify Candidate Thermostats</h2>
-            <p>Check which thermostats are able to send data.</p>
-            <p>This sends read-only <code>GET /query/info</code> requests. It does not store thermostat readings.</p>
-            <form method="post" action="{{ url_for('start_verify') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Run verification</button></form>
-            <p id="progress" data-finished-at="{{ progress.finished_at or '' }}" aria-live="polite">{{ progress.done or 0 }}/{{ progress.total or 0 }} — {{ progress.state or 'idle' }} {{ progress.error or '' }}</p>
+            <h2 id="verify-heading">Verify Thermostats</h2>
+            <form id="verify-form" method="post" action="{{ url_for('verify_units') }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button type="submit">Verify Thermostats</button>
+                <span id="verify-spinner" class="spinner" aria-hidden="true" hidden></span>
+                <span id="verify-count" data-total="{{ rows|length }}">{% if verification.checked_at %}{{ verification.results|length }}/{{ verification.results|length }}{% endif %}</span>
+                <p id="verify-status" role="status">
+                    {% if verification.checked_at %}
+                    Last run: {{ verification.results|length }} units checked.
+                    {% endif %}
+                </p>
+            </form>
+            {% if verification.results %}
+            <details class="results-disclosure">
+                <summary>Verification results</summary>
+                <ul>
+                    {% for result in verification.results.values() %}
+                    <li>{{ result.unit or result.mac }} · {{ result.status }}{% if result.status == 'Name mismatch' %} (expected “{{ result.expected }}”, reported “{{ result.reported }}”){% elif result.reported %} (reported “{{ result.reported }}”){% endif %}</li>
+                    {% endfor %}
+                </ul>
+            </details>
+            {% endif %}
         </section>
 
         <section class="detail-panel" id="results" aria-labelledby="results-heading" hidden>
-            <h2 id="results-heading">Review and Approve</h2>
-            <p>Only verified proposals can be selected. Collection must be paused before approval.</p>
+            <h2 id="results-heading">Known Thermostats</h2>
+            <p>The roster shows known identities. Pause collection before approving any devices for polling.</p>
             <details class="results-disclosure"{% if preview_error %} open{% endif %}>
-                <summary>Verification results ({{ rows|length }})</summary>
-                <label for="search">Search results</label><input type="search" id="search" placeholder="API name, MAC, IP, AP, or status">
+                <summary>Known thermostats ({{ rows|length }})</summary>
+                <label for="search">Search thermostats</label>
+                <input type="search" id="search" placeholder="Unit, API name, MAC, IP, AP, or status">
                 <form method="post" action="{{ url_for('preview') }}">
                     <input type="hidden" name="csrf" value="{{ csrf }}">
-                    <div class="actions"><button type="button" id="select-all-verified"{% if not rows|selectattr('status', 'equalto', 'verified_proposal')|list %} disabled{% endif %}>Select all verified</button><span id="selection-count" aria-live="polite">0 selected</span></div>
-                    <p class="note">Select all includes verified results even when a search hides them. Review the full selection before approving.</p>
+                    <div class="actions">
+                        <button type="button" id="approve-all" {% if not eligible_macs %}disabled{% endif %}>Approve Verified Thermostats</button>
+                        <span id="approval-selection-count" aria-live="polite"></span>
+                    </div>
+                    <p class="note">Select verified units individually or preview all verified units, including rows hidden by search. Approval requires confirmation.</p>
+                    {% if not eligible_macs %}<p class="note">{{ approval_message }}</p>{% endif %}
                     <div class="table-scroll"><table id="results-table">
-                        <thead><tr><th scope="col">Select</th><th scope="col">Status</th><th scope="col">API name</th><th scope="col">MAC</th><th scope="col">IP</th><th scope="col">AP name</th><th scope="col">Failure reason</th><th scope="col">Connection</th></tr></thead>
-                        <tbody>{% for row in rows %}<tr class="result"><td>{% if row.status == 'verified_proposal' %}<input type="checkbox" name="mac" value="{{ row.mac_address }}" aria-label="Select {{ row.thermostat_id }}">{% endif %}</td><td>{{ row.status }}</td><td>{{ row.api_name or '' }}</td><td>{{ row.mac_address }}</td><td>{{ row.ip_address }}</td><td>{{ row.apname }}</td><td>{{ row.detail or '' }}</td><td class="connection-cell">
-                                    <button type="button" class="secondary test-connection" data-row="{{ loop.index0 }}" data-ip="{{ row.ip_address or '' }}" data-url="{{ url_for('test_connection') }}">Test Connection</button>
-                                    <span class="spinner" aria-hidden="true" hidden></span>
-                                    <span class="connection-result" role="status"></span>
-                                </td></tr>{% else %}<tr><td colspan="8">No verification results yet.</td></tr>{% endfor %}</tbody>
+                        <thead><tr>
+                            <th scope="col">Approve</th><th scope="col">Unit</th><th scope="col">API Name</th>
+                            <th scope="col">MAC Address</th><th scope="col">Known IP</th><th scope="col">Candidate IP</th>
+                            <th scope="col">AP Name</th><th scope="col">Address Status</th>
+                        </tr></thead>
+                        <tbody>
+                        {% for row in rows %}
+                        <tr class="result">
+                            <td>{% if row.approved %}Approved
+                                {% elif row.mac_address in eligible_macs %}<input type="checkbox" name="mac" value="{{ row.mac_address }}" aria-label="Select {{ row.thermostat_id }}">
+                                {% else %}—{% endif %}</td>
+                            <td>{% if row.thermostat_id %}<button type="button" class="unit-link" data-mac="{{ row.mac_address }}" aria-controls="unit-query-panel">Tara {{ row.thermostat_id[1:] }}</button>{% else %}Unconfirmed{% endif %}</td>
+                            <td>{{ row.api_name or 'Exact name unavailable' }}</td><td>{{ row.mac_address }}</td>
+                            <td>{{ row.last_ip or '—' }}</td><td>{{ row.candidate_ip or '—' }}</td>
+                            <td>{{ row.apname or '—' }}</td>
+                            <td>
+                                {% if row.verification_status %}
+                                <strong>{{ row.verification_status }}</strong>{% if row.verified_ip %} {% endif %}
+                                {% if row.verification_status == 'Name mismatch' and row.reported_name %}<br>Reported “{{ row.reported_name }}”{% endif %}
+                                <br>
+                                {% endif %}
+                                {{ row.address_status }}
+                            </td>
+                        </tr>
+                        {% else %}<tr><td colspan="8">No local roster found. Add the private known thermostat roster to the inventory folder.</td></tr>{% endfor %}
+                        </tbody>
                     </table></div>
-                    <button type="submit">Preview selected approvals</button>
+                    {% if eligible_macs %}<button type="submit">Preview selected approvals</button>{% endif %}
                 </form>
+                <section id="unit-query-panel" aria-labelledby="unit-query-title" hidden>
+                    <h3 id="unit-query-title" tabindex="-1"></h3>
+                    <form id="unit-query-form" method="post" action="{{ url_for('unit_query') }}">
+                        <input type="hidden" name="csrf" value="{{ csrf }}">
+                        <input type="hidden" name="mac">
+                        <label for="unit-query-type">Query</label>
+                        <div class="actions">
+                            <select id="unit-query-type" name="query">
+                                <option value="info">Thermostat info</option>
+                                <option value="api">API version and model</option>
+                                <option value="sensors">Sensors</option>
+                                <option value="runtimes">Runtimes</option>
+                                <option value="alerts">Alerts</option>
+                            </select>
+                            <button type="submit">Test</button>
+                            <button type="button" id="show-all-units" class="secondary">Show all units</button>
+                        </div>
+                        <p id="unit-query-status" role="status"></p>
+                        <pre id="unit-query-output" hidden></pre>
+                    </form>
+                </section>
             </details>
         </section>
 
         <section class="detail-panel" id="collection" aria-labelledby="collection-heading" hidden>
             <h2 id="collection-heading">Collection Controls</h2>
-            <p>Desired: {{ health.desired }}. Starting still requires the approved inventory and <code>.env</code> gate.</p>
+            <p>State: {{ health.desired }}.</p>
             <div class="actions">
                 <form method="post" action="{{ url_for('control', value='running') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Start or resume</button></form>
                 <form method="post" action="{{ url_for('control', value='paused') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="secondary">Pause</button></form>
