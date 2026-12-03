@@ -1,28 +1,62 @@
-// Browser-only behavior: search the report and update verification progress.
+// Browser-only behavior: search the roster and show feed check activity.
 // Approval and collector control still go through protected Flask POST routes.
 const searchInput = document.getElementById("search");
 const resultRows = document.querySelectorAll("#results-table .result");
-const progressText = document.getElementById("progress");
 const feedCheckForm = document.getElementById("feed-check-form");
 const feedSpinner = document.getElementById("feed-spinner");
-const selectAllVerified = document.getElementById("select-all-verified");
-const verifiedCheckboxes = document.querySelectorAll("#results-table input[type='checkbox'][name='mac']");
-const selectionCount = document.getElementById("selection-count");
+const tileButtons = document.querySelectorAll(".task-tile[data-panel]");
+const panels = document.querySelectorAll(".detail-panel");
+const approveAll = document.getElementById("approve-all");
+const approvalCheckboxes = [...document.querySelectorAll("#results-table input[name='mac']")];
+const approvalSelectionCount = document.getElementById("approval-selection-count");
 
-function updateSelectionCount() {
-    if (!selectionCount) return;
-    const selected = Array.from(verifiedCheckboxes).filter(checkbox => checkbox.checked).length;
-    selectionCount.textContent = `${selected} of ${verifiedCheckboxes.length} verified selected`;
+function updateApprovalSelection() {
+    if (!approveAll) return;
+    approveAll.disabled = approvalCheckboxes.length === 0;
+    const selected = approvalCheckboxes.filter(checkbox => checkbox.checked).length;
+    approvalSelectionCount.textContent = `${selected} of ${approvalCheckboxes.length} eligible units selected`;
 }
 
-if (selectAllVerified) {
-    selectAllVerified.addEventListener("click", () => {
-        verifiedCheckboxes.forEach(checkbox => { checkbox.checked = true; });
-        updateSelectionCount();
+approveAll?.addEventListener("click", () => {
+    approvalCheckboxes.forEach(checkbox => { checkbox.checked = true; });
+    updateApprovalSelection();
+    approveAll.form.requestSubmit();
+});
+approvalCheckboxes.forEach(checkbox => checkbox.addEventListener("change", updateApprovalSelection));
+updateApprovalSelection();
+const lastFeedCheck = document.getElementById("last-feed-check");
+
+if (lastFeedCheck) {
+    const checkedAt = new Date(Number(lastFeedCheck.dataset.epoch) * 1000);
+    if (Number.isFinite(checkedAt.getTime())) {
+        const date = checkedAt.toLocaleDateString("en-US", {
+            weekday: "long", month: "long", day: "numeric", year: "numeric"
+        });
+        const time = checkedAt.toLocaleTimeString("en-US", {
+            hour: "numeric", minute: "2-digit"
+        });
+        lastFeedCheck.dateTime = checkedAt.toISOString();
+        lastFeedCheck.textContent = `${date} at ${time} (local time)`;
+    }
+}
+
+function showPanel(panelId, scroll = false) {
+    const selectedPanel = document.getElementById(panelId);
+    if (!selectedPanel || !selectedPanel.classList.contains("detail-panel")) return;
+    panels.forEach(panel => { panel.hidden = panel !== selectedPanel; });
+    tileButtons.forEach(button => {
+        button.setAttribute("aria-expanded", String(button.dataset.panel === panelId));
     });
+    sessionStorage.setItem("collector-center-panel", panelId);
+    if (scroll) selectedPanel.scrollIntoView({ behavior: "smooth", block: "start" });
 }
-verifiedCheckboxes.forEach(checkbox => checkbox.addEventListener("change", updateSelectionCount));
-updateSelectionCount();
+
+tileButtons.forEach(button => button.addEventListener("click", () => {
+    showPanel(button.dataset.panel, true);
+}));
+const initialPanel = new URLSearchParams(window.location.search).get("source") === "preview"
+    ? "results" : sessionStorage.getItem("collector-center-panel");
+if (initialPanel) showPanel(initialPanel);
 
 if (feedCheckForm && feedSpinner) {
     feedCheckForm.addEventListener("submit", event => {
@@ -46,28 +80,112 @@ if (searchInput) {
     });
 }
 
-async function updateProgress() {
-    if (!progressText) return;
+const verifyForm = document.getElementById("verify-form");
+const unitQueryPanel = document.getElementById("unit-query-panel");
+const unitQueryForm = document.getElementById("unit-query-form");
+const unitQueryTitle = document.getElementById("unit-query-title");
+const unitQueryStatus = document.getElementById("unit-query-status");
+const unitQueryOutput = document.getElementById("unit-query-output");
+let selectedUnit = null;
+let activeUnitQuery = null;
 
+function resetUnitQuery() {
+    activeUnitQuery?.abort();
+    activeUnitQuery = null;
+    unitQueryForm.querySelector('button[type="submit"]').disabled = false;
+    unitQueryStatus.textContent = "";
+    unitQueryOutput.textContent = "";
+    unitQueryOutput.hidden = true;
+}
+
+document.querySelectorAll(".unit-link").forEach(button => {
+    button.addEventListener("click", () => {
+        resetUnitQuery();
+        selectedUnit = button;
+        resultRows.forEach(row => { row.hidden = row !== button.closest("tr"); });
+        searchInput.disabled = true;
+        unitQueryForm.elements.mac.value = button.dataset.mac;
+        unitQueryTitle.textContent = button.textContent;
+        unitQueryPanel.hidden = false;
+        unitQueryTitle.focus();
+    });
+});
+
+document.getElementById("show-all-units")?.addEventListener("click", () => {
+    resetUnitQuery();
+    unitQueryPanel.hidden = true;
+    searchInput.disabled = false;
+    searchInput.dispatchEvent(new Event("input"));
+    if (selectedUnit?.closest("tr").hidden) searchInput.focus();
+    else selectedUnit?.focus();
+    selectedUnit = null;
+});
+
+unitQueryForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    resetUnitQuery();
+    const request = new AbortController();
+    activeUnitQuery = request;
+    const submit = unitQueryForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    unitQueryStatus.textContent = "Testing…";
     try {
-        const response = await fetch("/progress");
-        if (!response.ok) throw new Error("Progress is unavailable");
-
-        const progress = await response.json();
-        const done = progress.done || 0;
-        const total = progress.total || 0;
-        const state = progress.state || "idle";
-        progressText.textContent = `${done}/${total} — ${state} ${progress.error || ""}`;
-
-        if (state === "complete" &&
-            String(progress.finished_at) !== progressText.dataset.finishedAt) {
-            window.location.reload();
-        }
+        const response = await fetch(unitQueryForm.action, {
+            method: "POST",
+            body: new URLSearchParams(new FormData(unitQueryForm)),
+            signal: request.signal
+        });
+        const data = await response.json();
+        if (activeUnitQuery !== request) return;
+        if (!response.ok) throw new Error(data.error || "Query failed.");
+        unitQueryStatus.textContent = `HTTP ${data.status} · ${data.ip}${data.path}`;
+        unitQueryOutput.textContent = data.output || "(Empty response)";
+        unitQueryOutput.hidden = false;
     } catch (error) {
-        progressText.textContent = "Unable to refresh verification progress.";
+        if (activeUnitQuery === request) unitQueryStatus.textContent = error.message;
+    } finally {
+        if (activeUnitQuery === request) {
+            activeUnitQuery = null;
+            submit.disabled = false;
+        }
     }
-}
+});
 
-if (progressText) {
-    window.setInterval(updateProgress, 2000);
-}
+verifyForm?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const submit = verifyForm.querySelector("button[type='submit']");
+    const spinner = document.getElementById("verify-spinner");
+    const status = document.getElementById("verify-status");
+    const count = document.getElementById("verify-count");
+    const body = new URLSearchParams(new FormData(verifyForm));
+    submit.disabled = true;
+    spinner.hidden = false;
+    count.textContent = `0/${count.dataset.total}`;
+    status.textContent = "Checking thermostats…";
+    async function refreshCount() {
+        try {
+            const response = await fetch("/verify-progress", { cache: "no-store" });
+            if (!response.ok) return;
+            const progress = await response.json();
+            if (progress.running && progress.total) {
+                count.textContent = `${progress.done}/${progress.total}`;
+            }
+        } catch {
+            // Keep the last count visible until the verification request finishes.
+        }
+    }
+    const progressTimer = window.setInterval(refreshCount, 300);
+    try {
+        const response = await fetch(verifyForm.action, { method: "POST", body });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        count.textContent = `${data.checked}/${data.checked}`;
+        window.location.reload();
+    } catch (error) {
+        status.textContent = error.message || "Verification could not finish.";
+        spinner.hidden = true;
+        submit.disabled = false;
+    } finally {
+        window.clearInterval(progressTimer);
+    }
+});

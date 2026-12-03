@@ -69,6 +69,7 @@ class AddressTests(unittest.IsolatedAsyncioTestCase):
             await self.verify(name,status,body)
             self.assertEqual(s['outcome'],expected);self.assertIsNone(s['accepted_ip']);self.assertGreater(s['next_retry'],time.time())
         s['next_retry']=0;await self.verify();self.assertEqual(s['outcome'],'verified')
+        self.assertNotIn('reported_name', s)
     async def test_timeout_and_network_outcomes(self):
         for exception,outcome in [(httpx.ConnectError('fixture'),'network_error'),(httpx.ReadTimeout('fixture'),'timeout')]:
             self.manager.accept_feed([row()]);self.manager.state['FIXTURE1']['next_retry']=0

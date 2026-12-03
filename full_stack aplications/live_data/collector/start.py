@@ -27,6 +27,11 @@ def validate_live_inventory(path, environment=os.environ):
     if raw.get("approved_for_polling") is not True:
         raise ValueError("Inventory approved_for_polling must be true")
     config = load_config(path)
+    if any(device.get('require_dynamic_address') and device.get('active', True)
+           for device in raw.get('devices', []) if isinstance(device, dict)):
+        if (environment.get('ENABLE_ADDRESS_UPDATES') != 'YES'
+                or (config.get('address_updates') or {}).get('enabled') is not True):
+            raise ValueError('Roster approvals require dynamic address updates')
     active = [device for device in config["devices"] if device.get("active", True)]
     if not active:
         raise ValueError("Inventory has no active thermostats")
