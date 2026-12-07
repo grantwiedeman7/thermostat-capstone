@@ -1,6 +1,6 @@
 # MUFO Collector Center desktop launcher
 
-Download [MUFO-Collector-Center.exe](https://github.com/grantwiedeman7/thermostat-capstone/releases/download/mufo-launcher-v1.0.0/MUFO-Collector-Center.exe) and the [SHA-256 checksum](https://github.com/grantwiedeman7/thermostat-capstone/releases/download/mufo-launcher-v1.0.0/SHA256SUMS.txt). Compare the checksum with PowerShell's `Get-FileHash -Algorithm SHA256` before running the download.
+Download [MUFO Collector Center.exe](MUFO%20Collector%20Center.exe) from this folder. On GitHub, open the file and choose **Download raw file**. The MUFO logo is built into the executable.
 
 ## Use it on the lab laptop
 
