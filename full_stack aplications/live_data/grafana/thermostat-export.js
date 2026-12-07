@@ -108,11 +108,11 @@
     if (!button) {
       const status = document.createElement('span');
       status.setAttribute('role', 'status');
-      status.style.cssText = 'font-size:12px;color:#b5b8bf;max-width:300px;';
+      status.style.cssText = 'font-size:12px;color:#505050;max-width:300px;';
       button = document.createElement('button');
       button.type = 'button';
       button.dataset.thermostatExport = 'true';
-      button.style.cssText = 'height:34px;padding:0 16px;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;background:#3d71d9;color:#fff;border:1px solid #3d71d9;';
+      button.style.cssText = 'height:34px;padding:0 16px;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;background:#e6b321;color:#202020;border:1px solid #e6b321;';
       button.addEventListener('click', () => download(button, status, scope).finally(() => { button.textContent = label(); }));
       slot.append(status, button);
     }

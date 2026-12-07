@@ -49,7 +49,7 @@
       const list = await devices();
       status.textContent = '';
       const dialog = make('dialog');
-      dialog.style.cssText = 'width:520px;max-width:90vw;background:#181b1f;color:#eee;border:1px solid #777;border-radius:8px;padding:24px;';
+      dialog.style.cssText = 'width:520px;max-width:90vw;background:#ffffff;color:#202020;border:1px solid #c9c9c9;border-radius:8px;padding:24px;';
       dialog.setAttribute('aria-label', existing ? 'Edit thermostat group' : 'Create thermostat group');
       const form = make('form');
       form.appendChild(make('h2', existing ? 'Edit group' : 'Create group'));
@@ -62,7 +62,7 @@
       search.setAttribute('aria-label', 'Find a thermostat');
       search.style.cssText = 'width:100%;padding:8px;margin-bottom:10px;';
       form.appendChild(search);
-      const choices = make('div'); choices.style.cssText = 'max-height:300px;overflow:auto;border:1px solid #666;padding:8px;';
+      const choices = make('div'); choices.style.cssText = 'max-height:300px;overflow:auto;border:1px solid #dedede;padding:8px;';
       const selected = new Set(existing?.members || []);
       const rows = list.map(device => {
         const row = make('label'); row.style.cssText = 'display:block;padding:6px;cursor:pointer;';
@@ -97,7 +97,7 @@
   function button(text, primary) {
     const b = make('button', text); b.type = 'button';
     b.style.cssText = 'height:32px;padding:0 14px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;' +
-      (primary ? 'background:#3d71d9;color:#fff;border:1px solid #3d71d9;' : 'background:transparent;color:#d8d9da;border:1px solid #474b53;');
+      (primary ? 'background:#e6b321;color:#202020;border:1px solid #e6b321;' : 'background:transparent;color:#202020;border:1px solid #c9c9c9;');
     b.addEventListener('mouseenter', () => { if (!b.disabled) b.style.filter = 'brightness(1.15)'; });
     b.addEventListener('mouseleave', () => { b.style.filter = ''; });
     return b;
@@ -159,12 +159,12 @@
   }
   function field(labelText, control, suffix) {
     const wrap = make('label'); wrap.style.cssText = 'display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px;';
-    const l = make('span', labelText); l.style.cssText = 'width:230px;flex:0 0 230px;color:#c7c9ce;';
+    const l = make('span', labelText); l.style.cssText = 'width:230px;flex:0 0 230px;color:#353535;';
     wrap.append(l, ...control);
-    if (suffix) { const s = make('span', suffix); s.style.color = '#8e9199'; wrap.append(s); }
+    if (suffix) { const s = make('span', suffix); s.style.color = '#5e5e5e'; wrap.append(s); }
     return wrap;
   }
-  const inputStyle = 'height:34px;background:#111217;color:#eee;border:1px solid #474b53;border-radius:6px;padding:4px 8px;font-size:14px;';
+  const inputStyle = 'height:34px;background:#ffffff;color:#202020;border:1px solid #c9c9c9;border-radius:6px;padding:4px 8px;font-size:14px;';
   function sel(options, value) {
     const s = make('select'); s.style.cssText = inputStyle + 'appearance:auto;min-width:150px;';
     options.forEach(([v, t]) => { const o = make('option', t); o.value = v; s.appendChild(o); });
@@ -178,11 +178,11 @@
     const rules = readRules();
     const existing = index === null ? null : rules[index];
     const dialog = make('dialog');
-    dialog.style.cssText = 'width:620px;max-width:92vw;background:#181b1f;color:#eee;border:1px solid #474b53;border-radius:12px;padding:26px 28px;';
+    dialog.style.cssText = 'width:620px;max-width:92vw;background:#ffffff;color:#202020;border:1px solid #c9c9c9;border-radius:12px;padding:26px 28px;';
     const form = make('form');
     const h = make('h2', existing ? 'Edit warning' : 'New warning'); h.style.cssText = 'margin:0 0 4px;font-size:20px;';
     const intro = make('p', 'Pick the conditions that matter. A unit is flagged in the Units table when ALL the conditions you choose stay true for the whole time period.');
-    intro.style.cssText = 'margin:0 0 14px;color:#a5a8b0;font-size:13px;line-height:1.45;';
+    intro.style.cssText = 'margin:0 0 14px;color:#555555;font-size:13px;line-height:1.45;';
     const name = make('input'); name.required = true; name.maxLength = 60; name.placeholder = 'e.g. Cold and not heating';
     name.style.cssText = inputStyle + 'flex:1;'; name.value = existing?.n || '';
     const roomOp = sel([['', 'Any'], ['below', 'Below'], ['above', 'Above']], existing?.ro || '');
@@ -204,8 +204,8 @@
     const opts = DURATIONS.map(([v, t]) => [String(v), t]);
     if (!DURATIONS.some(d => d[0] === current)) opts.push([String(current), current + ' minutes']);
     const minutes = sel(opts, String(current));
-    const preview = make('div'); preview.style.cssText = 'margin:16px 0 6px;padding:12px 14px;background:#22252b;border-left:3px solid #3d71d9;border-radius:6px;font-size:14px;line-height:1.45;';
-    const error = make('p'); error.setAttribute('role', 'alert'); error.style.cssText = 'color:#ff7383;font-size:13px;min-height:18px;margin:6px 0;';
+    const preview = make('div'); preview.style.cssText = 'margin:16px 0 6px;padding:12px 14px;background:#f7f2e3;border-left:3px solid #e6b321;border-radius:6px;font-size:14px;line-height:1.45;';
+    const error = make('p'); error.setAttribute('role', 'alert'); error.style.cssText = 'color:#a82025;font-size:13px;min-height:18px;margin:6px 0;';
     const toggle = () => { roomVal.style.visibility = roomOp.value ? 'visible' : 'hidden'; outVal.style.visibility = outOp.value ? 'visible' : 'hidden'; };
     const build = () => {
       const r = { n: name.value.trim() };
@@ -235,7 +235,7 @@
     const cancel = button('Cancel', false); cancel.addEventListener('click', () => dialog.close());
     actions.append(save, cancel);
     if (existing) {
-      const del = button('Delete warning', false); del.style.marginLeft = 'auto'; del.style.color = '#ff7383';
+      const del = button('Delete warning', false); del.style.marginLeft = 'auto'; del.style.color = '#a82025';
       del.addEventListener('click', () => {
         if (confirm('Delete the warning "' + existing.n + '"?')) { const next = readRules(); next.splice(index, 1); dialog.close(); applyRules(next); }
       });
@@ -257,49 +257,81 @@
     document.body.appendChild(dialog); dialog.showModal(); name.focus();
   }
   function warningsRow() {
-    const row = make('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;padding-top:12px;border-top:1px solid #2c3038;';
-    const label = make('span', 'Your warnings'); label.style.cssText = 'font-size:13px;color:#b5b8bf;font-weight:500;margin-right:4px;';
+    const row = make('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;padding-top:12px;border-top:1px solid #dedede;';
+    const label = make('span', 'Your warnings'); label.style.cssText = 'font-size:13px;color:#505050;font-weight:500;margin-right:4px;';
     row.appendChild(label);
     const rules = readRules();
-    if (!rules.length) { const none = make('span', 'None yet.'); none.style.cssText = 'font-size:13px;color:#8e9199;'; row.appendChild(none); }
+    if (!rules.length) { const none = make('span', 'None yet.'); none.style.cssText = 'font-size:13px;color:#5e5e5e;'; row.appendChild(none); }
     rules.forEach((r, i) => {
       const chip = make('button', '\u26a0 ' + r.n); chip.type = 'button'; chip.title = describe(r) + ' Click to edit or delete.';
-      chip.style.cssText = 'height:30px;padding:0 12px;border-radius:15px;font-size:13px;cursor:pointer;background:#3a2328;color:#ffb3bd;border:1px solid #6b3540;';
+      chip.style.cssText = 'height:30px;padding:0 12px;border-radius:15px;font-size:13px;cursor:pointer;background:#fff0ed;color:#8d2427;border:1px solid #e3b5b5;';
       chip.addEventListener('click', () => warningEditor(i));
       row.appendChild(chip);
     });
     const add = button('+ New warning', true); add.style.height = '30px';
     add.addEventListener('click', () => warningEditor(null));
-    const hint = make('small', 'Flagged units appear at the top of the Units table.'); hint.style.cssText = 'font-size:12px;color:#8e9199;margin-left:6px;';
+    const hint = make('small', 'Flagged units appear at the top of the Units table.'); hint.style.cssText = 'font-size:12px;color:#5e5e5e;margin-left:6px;';
     row.append(add, hint);
     return row;
   }
 
+  const panelOutlines = document.createElement('style');
+  panelOutlines.textContent = `
+    body.thermostat-gold-panels a[data-testid="data-testid Home breadcrumb"] img {
+      position: absolute;
+      opacity: 0;
+    }
+    body.thermostat-gold-panels a[data-testid="data-testid Home breadcrumb"]::after {
+      content: "MUFO" / "";
+      display: inline-grid;
+      place-items: center;
+      box-sizing: border-box;
+      width: 32px;
+      height: 32px;
+      border: 2px solid #e6b321;
+      border-radius: 50%;
+      background: #202020;
+      color: #e6b321;
+      font: 800 9px Arial, sans-serif;
+    }
+    body.thermostat-gold-panels .react-grid-item:not(.react-grid-placeholder) {
+      outline: 1px solid #e6b321;
+      outline-offset: -1px;
+      border-radius: 8px;
+    }
+    body.thermostat-gold-panels [data-viz-panel-key] section[data-testid^="data-testid Panel header"] {
+      border-color: #e6b321 !important;
+      border-radius: 8px;
+    }
+  `;
+  document.head.appendChild(panelOutlines);
+
   function attach() {
     // The configured home dashboard is also served at / before dashboard navigation.
     const isThermostatDashboard = location.pathname === '/' || /^\/d\/(?:unit-detail|default-home-dashboard)(?:\/|$)/.test(location.pathname);
+    document.body.classList.toggle('thermostat-gold-panels', isThermostatDashboard);
     if (!isThermostatDashboard || document.querySelector('[data-thermostat-groups]')) return;
     const main = document.querySelector('main');
     if (!main || !main.querySelector('[role="combobox"]')) return;
     const bar = make('div'); bar.dataset.thermostatGroups = 'true';
     bar.style.cssText = 'display:flex;flex-direction:column;gap:12px;margin:12px 16px 4px;padding:14px 18px;' +
-      'background:#1c1f25;border:1px solid #2c3038;border-radius:10px;';
+      'background:#f2f2f2;border:1px solid #e6b321;border-top-width:4px;border-radius:10px;color:#202020;';
     const top = make('div'); top.style.cssText = 'display:flex;align-items:center;gap:20px;flex-wrap:wrap;';
     const brand = make('div');
-    const title = make('div', 'Thermostat Monitor'); title.style.cssText = 'font-size:17px;font-weight:600;color:#fff;line-height:1.2;';
-    const sub = make('div', 'Mizzou General Services'); sub.style.cssText = 'font-size:12px;color:#8e9199;';
+    const title = make('div', 'Thermostat Monitor'); title.style.cssText = 'background:#202020;color:#fff;padding:6px 10px;border-radius:4px;font-size:17px;font-weight:600;line-height:1.2;';
+    const sub = make('div', 'Mizzou General Services'); sub.style.cssText = 'font-size:12px;color:#5e5e5e;';
     brand.append(title, sub);
     const groupBox = make('div'); groupBox.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto;min-width:0;';
-    const label = make('label', 'Group'); label.style.cssText = 'font-size:13px;color:#b5b8bf;font-weight:500;';
+    const label = make('label', 'Group'); label.style.cssText = 'font-size:13px;color:#505050;font-weight:500;';
     const select = make('select'); select.setAttribute('aria-label', 'Thermostat group'); select.id = 'thermostat-group-select';
     label.htmlFor = select.id;
-    select.style.cssText = 'box-sizing:border-box;width:200px;height:34px;font-size:14px;appearance:auto;background:#111217;color:#eee;border:1px solid #474b53;border-radius:6px;padding:4px 8px;';
+    select.style.cssText = 'box-sizing:border-box;width:200px;height:34px;font-size:14px;appearance:auto;background:#ffffff;color:#202020;border:1px solid #c9c9c9;border-radius:6px;padding:4px 8px;';
     const all = make('option', 'All thermostats'); all.value = ''; select.appendChild(all);
     const groups = read();
     groups.forEach(group => { const option = make('option', group.name); option.value = group.id; select.appendChild(option); });
     select.value = activeId() || '';
     select.addEventListener('change', () => apply(groups.find(g => g.id === select.value)));
-    const status = make('span'); status.setAttribute('role', 'status'); status.style.cssText = 'font-size:12px;color:#f2cc0c;';
+    const status = make('span'); status.setAttribute('role', 'status'); status.style.cssText = 'font-size:12px;color:#765700;';
     const create = button('+ New group', false); create.addEventListener('click', () => editor(null, status));
     const edit = button('Edit', false); edit.disabled = !select.value;
     edit.addEventListener('click', () => editor(read().find(g => g.id === select.value), status));
