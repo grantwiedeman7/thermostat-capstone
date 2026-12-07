@@ -1,4 +1,4 @@
-# Thermostat collector V3
+# Thermostat collector 
 
 V3 is a separate local project. It collects approved Venstar `/query/info` readings into PostgreSQL, queues them in SQLite if PostgreSQL is unavailable, and shows data in Grafana. Its web UI shows known thermostats and manages address checks, approval, and collection. An API name can suggest a unit ID; it does **not** prove the physical room.
 
