@@ -97,7 +97,7 @@
                             <td>{% if row.approved %}Approved
                                 {% elif row.mac_address in eligible_macs %}<input type="checkbox" name="mac" value="{{ row.mac_address }}" aria-label="Select {{ row.thermostat_id }}">
                                 {% else %}—{% endif %}</td>
-                            <td>{% if row.thermostat_id %}<button type="button" class="unit-link" data-mac="{{ row.mac_address }}" aria-controls="unit-query-panel">Tara {{ row.thermostat_id[1:] }}</button>{% else %}Unconfirmed{% endif %}</td>
+                            <td><button type="button" class="unit-link" data-mac="{{ row.mac_address }}" data-api-name="{{ row.api_name or '' }}" aria-controls="unit-query-panel">{% if row.thermostat_id %}Tara {{ row.thermostat_id[1:] }}{% else %}Unconfirmed{% endif %}</button></td>
                             <td>{{ row.api_name or 'Exact name unavailable' }}</td><td>{{ row.mac_address }}</td>
                             <td>{{ row.last_ip or '—' }}</td><td>{{ row.candidate_ip or '—' }}</td>
                             <td>{{ row.apname or '—' }}</td>
@@ -117,6 +117,16 @@
                 </form>
                 <section id="unit-query-panel" aria-labelledby="unit-query-title" hidden>
                     <h3 id="unit-query-title" tabindex="-1"></h3>
+                    <details id="unit-name-editor">
+                        <summary>Edit Unit Name</summary>
+                        <form id="unit-name-form" method="post" action="{{ url_for('edit_unit_name') }}">
+                            <input type="hidden" name="csrf" value="{{ csrf }}">
+                            <input type="hidden" name="mac">
+                            <label for="unit-api-name">Reported API name</label>
+                            <input id="unit-api-name" name="api_name" placeholder="e.g. 406 Tara" maxlength="256" required>
+                            <button type="submit">Save Unit Name</button>
+                        </form>
+                    </details>
                     <form id="unit-query-form" method="post" action="{{ url_for('unit_query') }}">
                         <input type="hidden" name="csrf" value="{{ csrf }}">
                         <input type="hidden" name="mac">

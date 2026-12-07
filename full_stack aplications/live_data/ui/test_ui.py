@@ -253,6 +253,12 @@ class UiTests(unittest.TestCase):
             self.assertEqual(response.json['status'], 200)
             self.assertIn('"sensors": []', response.json['output'])
             self.assertEqual(self.client.post('/unit-query', data={**form, 'query': '/control'}).status_code, 400)
+            roster = logic.read_json(web.ROSTER)
+            roster[0].update(thermostat_id=None, api_name=None)
+            logic.atomic_json(web.ROSTER, roster)
+            self.assertIn(b'>Unconfirmed</button>', self.client.get('/').data)
+            self.assertEqual(self.client.post('/unit-query', data=form).json['status'], 200)
+            self.assertEqual(self.client.post('/unit-query', data={**form, 'mac': '02:00:00:00:00:09'}).status_code, 400)
         self.assertEqual(logic.read_json(logic.INVENTORY)['devices'], [])
 
     def test_start_gate_and_control_persistence(self):

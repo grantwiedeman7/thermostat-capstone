@@ -84,6 +84,8 @@ const verifyForm = document.getElementById("verify-form");
 const unitQueryPanel = document.getElementById("unit-query-panel");
 const unitQueryForm = document.getElementById("unit-query-form");
 const unitQueryTitle = document.getElementById("unit-query-title");
+const unitNameForm = document.getElementById("unit-name-form");
+const unitNameEditor = document.getElementById("unit-name-editor");
 const unitQueryStatus = document.getElementById("unit-query-status");
 const unitQueryOutput = document.getElementById("unit-query-output");
 let selectedUnit = null;
@@ -105,11 +107,24 @@ document.querySelectorAll(".unit-link").forEach(button => {
         resultRows.forEach(row => { row.hidden = row !== button.closest("tr"); });
         searchInput.disabled = true;
         unitQueryForm.elements.mac.value = button.dataset.mac;
+        unitNameForm.elements.mac.value = button.dataset.mac;
+        unitNameForm.elements.api_name.value = button.dataset.apiName;
+        unitNameEditor.open = false;
         unitQueryTitle.textContent = button.textContent;
         unitQueryPanel.hidden = false;
         unitQueryTitle.focus();
     });
 });
+
+const editedUnitMac = new URLSearchParams(window.location.search).get("unit_mac");
+if (editedUnitMac) {
+    const unit = [...document.querySelectorAll(".unit-link")].find(button => button.dataset.mac === editedUnitMac);
+    if (unit) {
+        showPanel("results");
+        unit.closest("details").open = true;
+        unit.click();
+    }
+}
 
 document.getElementById("show-all-units")?.addEventListener("click", () => {
     resetUnitQuery();

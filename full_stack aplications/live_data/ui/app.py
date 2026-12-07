@@ -18,7 +18,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from addresses import name_key, settings
 from start import validate_live_inventory
-from verify_candidates import fetch_feed
+from verify_candidates import fetch_feed, proposed_identity
 from reliability import MAX_BODY, PollError, fetch_info
 import logic
 
@@ -314,13 +314,47 @@ UNIT_QUERIES = {'api': '/', 'info': '/query/info', 'sensors': '/query/sensors',
                 'runtimes': '/query/runtimes', 'alerts': '/query/alerts'}
 
 
+@app.post('/unit-name')
+def edit_unit_name():
+    mac = request.form.get('mac', '')
+    name = request.form.get('api_name', '').strip()
+    identity = proposed_identity(name) if len(name) <= 256 else None
+    try:
+        if not identity:
+            raise ValueError('Enter a unit number or API name such as 406 Tara.')
+        with lock:
+            rows = logic.read_json(ROSTER, [])
+            row = next((item for item in rows if item['mac_address'] == mac), None)
+            if row is None:
+                raise ValueError('Device is no longer in the roster.')
+            unit = identity['thermostat_id']
+            if row.get('thermostat_id') and row['thermostat_id'] != unit:
+                raise ValueError('Changing an existing unit number requires a roster correction.')
+            if any(item is not row and item.get('thermostat_id') == unit for item in rows):
+                raise ValueError(f'{unit} is already paired to another MAC.')
+            for device in config()['devices']:
+                device_mac = (device.get('mac_address') or '').lower()
+                if device_mac == mac or device['thermostat_id'] == unit:
+                    if (device_mac != mac or device['thermostat_id'] != unit
+                            or name_key(device.get('expected_api_name') or '') != name_key(name)):
+                        raise ValueError('That pairing conflicts with the approved inventory.')
+            row.update(thermostat_id=unit, api_name=name)
+            logic.atomic_json(ROSTER, rows)
+    except ValueError as exc:
+        return redirect(url_for('index', unit_mac=mac, message=str(exc), error=1))
+    except OSError:
+        app.logger.exception('Could not save roster name')
+        return redirect(url_for('index', unit_mac=mac, message='Could not save the roster name.', error=1))
+    return redirect(url_for('index', unit_mac=mac, message=f'Saved unit name for {unit}.'))
+
+
 @app.post('/unit-query')
 def unit_query():
     mac = request.form.get('mac')
     path = UNIT_QUERIES.get(request.form.get('query'))
-    if path is None or not any(row['mac_address'] == mac and row.get('thermostat_id')
+    if path is None or not any(row['mac_address'] == mac
                                for row in logic.read_json(ROSTER, [])):
-        return {'error': 'Choose a known unit and a listed query.'}, 400
+        return {'error': 'Choose a device from the roster and a listed query.'}, 400
     snapshot = logic.read_json(FEED_CHECK, {})
     row = snapshot.get('rows', {}).get(mac)
     try:
