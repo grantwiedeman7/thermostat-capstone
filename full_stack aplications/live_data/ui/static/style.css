@@ -66,6 +66,20 @@ td { overflow-wrap: anywhere; }
     overflow-wrap: normal;
 }
 tr[hidden] { display: none; }
+.delete-readings-box {
+    margin-top: 20px;
+    padding: 16px;
+    border: 1px solid #dedede;
+    border-radius: 7px;
+    background: #fafafa;
+}
+.delete-readings-box h3 { margin-top: 0; }
+.delete-readings-box fieldset { margin: 12px 0; border: 1px solid #dedede; }
+.delete-readings-box select, .delete-readings-box input,
+#delete-confirmation { padding: 6px 8px; font: inherit; }
+#delete-confirmation { display: block; margin-bottom: 10px; }
+button.delete-confirm:not(.task-tile) { color: #fff; background: #8a241c; border-color: #8a241c; }
+button.delete-confirm:not(.task-tile):hover { background: #6d1c16; }
 button.unit-link:not(.task-tile) {
     background: none;
     border: 0;

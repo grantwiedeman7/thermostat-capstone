@@ -21,6 +21,7 @@ from start import validate_live_inventory
 from verify_candidates import fetch_feed, proposed_identity
 from reliability import MAX_BODY, PollError, fetch_info
 import logic
+import readings
 
 app = Flask(__name__)
 SECRET = Path(os.getenv('V3_CONTROL_DIR', '/control')) / 'ui-secret'
@@ -235,6 +236,8 @@ def index():
         approval_message = str(exc)
     return render_template('index.html', csrf=csrf(), rows=rows, health=current_health,
                            snapshot=snapshot, format_timestamp=format_timestamp,
+                           deletion_enabled=bool(os.getenv("READINGS_DELETE_PASSWORD")),
+                           delete_form={key: request.args.get(key, "") for key in ("mode", "first", "last")},
                            verification=verification, approval_message=approval_message,
                            eligible_macs=eligible_macs, grafana_port=os.getenv('GRAFANA_PORT', '3004'),
                            message=request.args.get('message', '')[:200], error=request.args.get('error') == '1',
@@ -466,6 +469,64 @@ def approve():
         error = f'Could not save inventory/devices.json: {exc.strerror or type(exc).__name__}.'
     return render_template('approval.html', changes=changes, csrf=csrf(),
                            preview_token=preview_token, approval_error=error), 400
+
+@app.get('/readings/storage')
+def reading_storage():
+    try:
+        return readings.storage(), 200
+    except psycopg.Error:
+        app.logger.exception('Could not read thermostat storage')
+        return {'error': 'Reading storage is temporarily unavailable.'}, 503
+
+
+def deletion_signer():
+    return URLSafeTimedSerializer(app.secret_key, salt='v3-delete-readings')
+
+
+def return_to_collection(selected, message='', error=False):
+    return redirect(url_for('index', source='readings', message=message,
+                            error=1 if error else 0, **selected))
+
+
+@app.post('/readings/delete-preview')
+def preview_reading_deletion():
+    selected = {key: request.form.get(key, '') for key in ('mode', 'first', 'last')}
+    try:
+        selected = readings.selection(selected)
+        fingerprint = readings.preview(selected)
+        if not any(fingerprint[::2]):
+            return return_to_collection(selected, 'There are no readings or poll records in that selection.')
+        token = deletion_signer().dumps({'selection': selected, 'fingerprint': fingerprint, 'csrf': csrf()})
+        return render_template('delete_readings.html', selected=selected, count=fingerprint[0], attempts=fingerprint[2], status_count=fingerprint[4],
+                               delete_token=token, csrf=csrf())
+    except ValueError as exc:
+        return return_to_collection(selected, str(exc), error=True)
+    except psycopg.Error:
+        app.logger.exception('Could not preview reading deletion')
+        return return_to_collection(selected, 'Could not preview reading deletion.', error=True)
+
+
+@app.post('/readings/delete')
+def confirm_reading_deletion():
+    try:
+        pending = deletion_signer().loads(request.form.get('delete_token', ''), max_age=900)
+        if pending['csrf'] != csrf():
+            raise BadSignature('Preview belongs to a different session')
+    except BadSignature:
+        return return_to_collection({}, 'Deletion preview expired. Make a new preview.', error=True)
+    selected = pending['selection']
+    if request.form.get('confirmation') != 'DELETE':
+        return return_to_collection(selected, 'Type DELETE in the confirmation box to delete readings.', error=True)
+    try:
+        with lock:
+            count = readings.delete(selected, pending['fingerprint'])
+    except ValueError as exc:
+        return return_to_collection(selected, str(exc), error=True)
+    except (OSError, psycopg.Error):
+        app.logger.exception('Could not delete thermostat readings')
+        return return_to_collection(selected, 'Could not delete readings. Check the database setup and UI logs.', error=True)
+    return return_to_collection(selected, f'Deleted {count:,} saved readings, {pending["fingerprint"][2]:,} poll attempts, and {pending["fingerprint"][4]:,} collector status summaries. Collection remains paused.')
+
 
 @app.post('/control/<value>')
 def control(value):

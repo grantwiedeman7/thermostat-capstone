@@ -1,4 +1,5 @@
 """Keep polling paused until local UI requests it and approval gates pass."""
+import fcntl
 import hashlib
 import json
 import os
@@ -59,23 +60,25 @@ def main():
     signal.signal(signal.SIGINT, stop)
     try:
         while not stopping:
-            request = desired()
-            current_digest = inventory_digest()
-            error = approval_error() if request == 'running' else None
-            if child and (request != 'running' or error or current_digest != digest or child.poll() is not None):
-                if child.poll() is None:
-                    child.terminate()
-                    try:
-                        child.wait(timeout=45)
-                    except subprocess.TimeoutExpired:
-                        child.kill(); child.wait()
-                child = None
-            if request == 'running' and not error and child is None:
-                digest = current_digest
-                child = subprocess.Popen([sys.executable, '-u', '/app/start.py'])
-            atomic_json(STATUS, {'desired': request, 'polling': bool(child and child.poll() is None),
-                                 'approval_error': error, 'updated_at': time.time(),
-                                 'inventory_sha256': digest if child else None})
+            with CONTROL.with_name('reading-maintenance.lock').open('a') as gate:
+                fcntl.flock(gate, fcntl.LOCK_EX)
+                request = desired()
+                current_digest = inventory_digest()
+                error = approval_error() if request == 'running' else None
+                if child and (request != 'running' or error or current_digest != digest or child.poll() is not None):
+                    if child.poll() is None:
+                        child.terminate()
+                        try:
+                            child.wait(timeout=45)
+                        except subprocess.TimeoutExpired:
+                            child.kill(); child.wait()
+                    child = None
+                if request == 'running' and not error and child is None:
+                    digest = current_digest
+                    child = subprocess.Popen([sys.executable, '-u', '/app/start.py'])
+                atomic_json(STATUS, {'desired': request, 'polling': bool(child and child.poll() is None),
+                                     'reading_maintenance': 1, 'approval_error': error, 'updated_at': time.time(),
+                                     'inventory_sha256': digest if child else None})
             time.sleep(1)
     finally:
         if child and child.poll() is None:

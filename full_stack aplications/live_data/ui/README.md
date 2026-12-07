@@ -8,6 +8,8 @@ Collector Center is the local operator interface. It reads the thermostat roster
 | [requirements.txt](requirements.txt) | Declares Flask 3.x for the UI. The Dockerfile also installs [the collector requirements](../collector/requirements.txt). |
 | [app.py](app.py) | Defines Flask routes, joins the roster and observed address data for display, checks feed freshness, verifies reported API names, runs single-unit diagnostics, signs approval previews, and validates collection controls. It requires loopback host headers and a session CSRF token on POSTs, with an origin check when the browser sends one. |
 | [logic.py](logic.py) | Contains JSON file helpers, approval filtering and identity conflict checks, validated atomic inventory replacement and backups, and persisted desired collector state. |
+| [readings.py](readings.py) | Reports reading storage, calculates Central Time date bounds, checks worker and queue state, and verifies and deletes the selected PostgreSQL rows. |
+| [test_readings.py](test_readings.py) | Tests date boundaries and queue handling. Its PostgreSQL test requires a disposable database named with the prefix `v3_delete_test`. |
 | [test_ui.py](test_ui.py) | Uses temporary files, fake feed responses, and Flask’s test client to exercise routing, verification and approval, bulk inventory writes, allowlisted queries, and supervisor start/pause behavior. |
 | [templates/](templates/) | Flask/Jinja HTML for the operator home and approval preview. |
 | [static/](static/) | Browser CSS and JavaScript for the operator interface. |

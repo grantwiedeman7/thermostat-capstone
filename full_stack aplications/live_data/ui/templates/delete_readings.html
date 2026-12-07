@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Confirm Reading Deletion · Collector Center</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header class="site-header"><div class="header-inner"><span class="brand-mark" aria-hidden="true">MUFO</span><span class="brand-name">Thermostat Collector</span><span class="header-label">Operator Center</span></div></header>
+    <main class="container">
+        <section class="detail-panel">
+            <h1>Confirm Reading Deletion</h1>
+            {% if selected.mode == 'all' %}
+            <p>Delete <strong>all {{ '{:,}'.format(count) }} saved readings</strong>.</p>
+            {% else %}
+            <p>Delete <strong>{{ '{:,}'.format(count) }} saved readings</strong> from {{ selected.first }} through {{ selected.last }}, both dates included (America/Chicago).</p>
+            {% endif %}
+            <p>This also permanently deletes <strong>{{ attempts }} poll attempts</strong> and clears <strong>{{ status_count }} collector status summaries</strong>. Collection recreates those summaries as devices are polled again.</p>
+            <form method="post" action="{{ url_for('confirm_reading_deletion') }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="delete_token" value="{{ delete_token }}">
+                <label for="delete-confirmation">Type DELETE to confirm</label>
+                <input id="delete-confirmation" name="confirmation" autocomplete="off" required>
+                <button type="submit" class="delete-confirm">Delete readings</button>
+            </form>
+            <p><a href="{{ url_for('index', source='readings', **selected) }}">Cancel and return to Collection Controls</a></p>
+        </section>
+    </main>
+</body>
+</html>

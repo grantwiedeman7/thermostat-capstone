@@ -270,6 +270,24 @@ class UiTests(unittest.TestCase):
         self.client.post('/control/paused', data={'csrf': token})
         self.assertEqual(logic.read_json(logic.DESIRED)['desired'], 'paused')
 
+    def test_reading_deletion_requires_preview_and_confirmation(self):
+        token = self.token()
+        selection = {'mode': 'range', 'first': '2026-03-08', 'last': '2026-03-08'}
+        with patch.object(web.readings, 'preview', return_value=[2, 99]), \
+             patch.object(web.readings, 'delete', return_value=2) as delete:
+            preview = self.client.post('/readings/delete-preview', data={'csrf': token, **selection})
+            self.assertIn(b'2 saved readings', preview.data)
+            self.assertIn(b'2026-03-08 through 2026-03-08', preview.data)
+            self.assertIn(b'source=readings', preview.data)
+            signed = preview.data.split(b'name="delete_token" value="', 1)[1].split(b'"', 1)[0].decode()
+            form = {'csrf': token, 'delete_token': signed}
+            self.client.post('/readings/delete', data={**form, 'confirmation': 'no'})
+            self.client.post('/readings/delete', data={**form, 'delete_token': 'bad', 'confirmation': 'DELETE'})
+            delete.assert_not_called()
+            result = self.client.post('/readings/delete', data={**form, 'confirmation': 'DELETE'})
+            self.assertIn('Deleted+2+saved+readings', result.location)
+            delete.assert_called_once_with(selection, [2, 99])
+
     def test_supervisor_defaults_paused_and_remembers_intent(self):
         supervisor = importlib.import_module('supervisor')
         with patch.object(supervisor, 'CONTROL', logic.DESIRED):

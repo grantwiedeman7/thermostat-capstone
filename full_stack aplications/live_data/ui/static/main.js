@@ -48,15 +48,43 @@ function showPanel(panelId, scroll = false) {
         button.setAttribute("aria-expanded", String(button.dataset.panel === panelId));
     });
     sessionStorage.setItem("collector-center-panel", panelId);
+    if (panelId === "collection") refreshReadingStorage();
     if (scroll) selectedPanel.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 tileButtons.forEach(button => button.addEventListener("click", () => {
     showPanel(button.dataset.panel, true);
 }));
-const initialPanel = new URLSearchParams(window.location.search).get("source") === "preview"
-    ? "results" : sessionStorage.getItem("collector-center-panel");
+const returnSource = new URLSearchParams(window.location.search).get("source");
+const initialPanel = { preview: "results", readings: "collection" }[returnSource]
+    || sessionStorage.getItem("collector-center-panel");
 if (initialPanel) showPanel(initialPanel);
+
+async function refreshReadingStorage() {
+    const summary = document.getElementById("reading-storage");
+    if (!summary) return;
+    try {
+        const response = await fetch(summary.dataset.url, { cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const storage = await response.json();
+        const mib = (storage.bytes / 1024 ** 2).toLocaleString(undefined, { maximumFractionDigits: 2 });
+        const dates = storage.count ? ` · Oldest ${storage.oldest} · Newest ${storage.newest}` : "";
+        summary.textContent = `${storage.count.toLocaleString()} saved readings · ${mib} MiB allocated${dates}`;
+    } catch {
+        summary.textContent = "Reading storage is temporarily unavailable.";
+    }
+}
+
+const deleteMode = document.getElementById("delete-mode");
+if (deleteMode) {
+    const dates = document.getElementById("delete-dates");
+    function updateDeleteDates() {
+        dates.hidden = dates.disabled = deleteMode.value === "all";
+        dates.querySelectorAll("input").forEach(input => { input.required = !dates.disabled; });
+    }
+    deleteMode.addEventListener("change", updateDeleteDates);
+    updateDeleteDates();
+}
 
 if (feedCheckForm && feedSpinner) {
     feedCheckForm.addEventListener("submit", event => {

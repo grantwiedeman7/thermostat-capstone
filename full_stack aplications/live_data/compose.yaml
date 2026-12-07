@@ -43,9 +43,11 @@ services:
       PGUSER: ${POSTGRES_USER:-database_owner}
       PGPASSWORD: ${POSTGRES_PASSWORD}
       WRITER: ${COLLECTOR_WRITER_USER:-collector_writer}
+      READINGS_DELETE_PASSWORD: ${READINGS_DELETE_PASSWORD:-}
     volumes:
       - ./database/address-migration.sql:/migration.sql:ro
       - ./database/migrate-address.sh:/migrate.sh:ro
+      - ./database/prepare-readings-maintainer.sh:/prepare-readings-maintainer.sh:ro
     entrypoint: ["sh", "/migrate.sh"]
 
   collector:
@@ -88,6 +90,7 @@ services:
       PGPORT: 5432
       PGDATABASE: ${POSTGRES_DB:-thermostat_live}
       PGUSER: grafana_reader
+      READINGS_DELETE_PASSWORD: ${READINGS_DELETE_PASSWORD:-}
       PGPASSWORD: ${GRAFANA_DB_PASSWORD:?Set GRAFANA_DB_PASSWORD}
       ENABLE_ADDRESS_UPDATES: ${ENABLE_ADDRESS_UPDATES:-NO}
       GRAFANA_PORT: ${GRAFANA_PORT:-3004}
@@ -96,6 +99,7 @@ services:
     volumes:
       - ./inventory:/inventory
       - control_state:/control
+      - collector_spool:/state:ro
 
   weather-db:
     image: postgres:18

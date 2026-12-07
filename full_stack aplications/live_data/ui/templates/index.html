@@ -156,6 +156,28 @@
                 <form method="post" action="{{ url_for('control', value='running') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Start or resume</button></form>
                 <form method="post" action="{{ url_for('control', value='paused') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="secondary">Pause</button></form>
             </div>
+            <section class="delete-readings-box" aria-labelledby="delete-readings-heading">
+                <h3 id="delete-readings-heading">Delete Readings</h3>
+                <p id="reading-storage" data-url="{{ url_for('reading_storage') }}" role="status">Loading saved reading storage…</p>
+                <p>Pause collection before deleting.</p>
+                {% if not deletion_enabled %}<p class="message error">Set READINGS_DELETE_PASSWORD in the project configuration to enable deletion.</p>{% endif %}
+                <form method="post" action="{{ url_for('preview_reading_deletion') }}">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <label for="delete-mode">Readings to delete</label>
+                    <select id="delete-mode" name="mode">
+                        <option value="range">Delete a date range</option>
+                        <option value="all"{% if delete_form.mode == 'all' %} selected{% endif %}>Delete all readings</option>
+                    </select>
+                    <fieldset id="delete-dates">
+                        <legend>Both dates are included (America/Chicago)</legend>
+                        <div class="actions">
+                            <div><label for="delete-first">First day</label><input id="delete-first" name="first" type="date" value="{{ delete_form.first }}"></div>
+                            <div><label for="delete-last">Last day</label><input id="delete-last" name="last" type="date" value="{{ delete_form.last }}"></div>
+                        </div>
+                    </fieldset>
+                    <button type="submit"{% if not deletion_enabled %} disabled{% endif %}>Preview deletion</button>
+                </form>
+            </section>
         </section>
     </main>
 </body>

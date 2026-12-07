@@ -18,7 +18,21 @@ Tom's address feed associates a MAC with an IP and access point at a point in ti
 | [schema.sql](schema.sql) | Base definitions for `thermostats` and `thermostat_readings`. The opening `DROP TABLE` statements are destructive. Use this script for a fresh or disposable database. |
 | [migration.sql](migration.sql) | Additive core migration. Adds inventory fields and scheduled/ingestion timestamps and creates the attempts and status tables and indexes. |
 | [address-migration.sql](address-migration.sql) | Adds the MAC column and creates the address history and status tables. |
-| [migrate-address.sh](migrate-address.sh) | Compose's one-shot address migration runs the mounted address SQL and grants privileges on the resulting tables to the writer role. |
+| [migrate-address.sh](migrate-address.sh) | Compose's one-shot migration applies the address schema, grants writer privileges, and runs the optional readings maintenance setup. |
+| [prepare-readings-maintainer.sh](prepare-readings-maintainer.sh) | If configured, provisions a dedicated account with `SELECT` and `DELETE` on `thermostat_readings`. The Grafana reader keeps its existing read-only access. |
+
+### Delete Readings in Collector Center
+
+To enable deletion, set a distinct `READINGS_DELETE_PASSWORD` in the project's private `.env`. From the project root with PostgreSQL running, provision the account and rebuild the UI and collector:
+
+```powershell
+docker compose run --rm --no-deps address-migrate
+docker compose up -d --build --no-deps ui collector
+```
+
+Pause collection before applying the update if the collector is running. In **Collection Controls → Delete Readings**, pick both dates (inclusive in America/Chicago) or all readings, preview the exact row count, and type `DELETE` to confirm. Cancel returns to your selection. The UI blocks deletion until the supervisor confirms the worker is stopped. If the queue contains a reading in the selection or cannot be inspected, the UI blocks the operation. Let replay finish, pause again, and make a fresh preview. Queued readings outside the range stay in the queue.
+
+Deletion removes selected readings and poll attempts. Attempts are selected by scheduled time. A date range clears the status summary of devices with matching attempts, last scheduled polls, or last successes. Delete all clears every summary. Polling creates new summaries when collection resumes. Charts and lists that read `thermostat_readings` can show gaps or no recent readings. The displayed storage size includes indexes and may remain similar after deletion because PostgreSQL retains allocated space for reuse.
 | [init/02-writer.sh](init/02-writer.sh) | Creates the collector writer role on a fresh volume and grants access to the four core tables. See [init](init/README.md). |
 | [README.md](README.md) | This database reference. |
 
