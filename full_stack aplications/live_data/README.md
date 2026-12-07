@@ -9,11 +9,18 @@ V3 is a separate local project. It collects approved Venstar `/query/info` readi
 | `compose.yaml` | Starts V3 services with separate named volumes. |
 | `.env.example` | Safe template for ignored `.env`; replace all password placeholders. |
 | `inventory/devices.example.json` | Empty, unapproved template for ignored `inventory/devices.json`. |
-| `collector/` | Parser, candidate verifier, MAC/IP updater, SQLite queue, PostgreSQL replay, and paused supervisor. |
-| `ui/` | Local browser controls using an inventory bind mount and a persistent control volume. No Docker socket. |
-| `database/` | Schema, migrations, and writer account. |
-| `grafana/` | Dashboard and read-only database account. |
-| `weather/` | Separate weather collector and database. |
+| [collector/](collector/README.md) | Parser, candidate verifier, MAC/IP updater, SQLite queue, PostgreSQL replay, and paused supervisor. |
+| [ui/](ui/README.md) | Local browser controls using an inventory bind mount and a persistent control volume. No Docker socket. |
+| [database/](database/README.md) | Schema, migrations, and writer account. |
+| [grafana/](grafana/README.md) | Dashboard and read-only database account. |
+| [weather/](weather/README.md) | Separate weather collector and database. |
+| [inventory/](inventory/README.md) | Approved inventory template and private roster instructions. |
+| [launcher/](launcher/README.md) | Single-file Windows desktop launcher and build instructions. |
+| `compose.dev.yaml` | Optional UI development overlay for template and static file mounts. |
+| `.gitignore`, `.dockerignore` | Exclude private runtime state and generated files from Git or Docker builds. |
+| `.gitattributes` | Uses Unix line endings for shell scripts and SQL files. |
+| `placeholde.md` | Empty historical placeholder with no runtime role. |
+| `README.md` | Project map, setup and operational quick reference. |
 
 The UI follows a familiar HTML/CSS/JavaScript layout. Edit `ui/templates/index.html` for the main page, `ui/templates/approval.html` for the approval preview, `ui/static/style.css` for the appearance, and `ui/static/main.js` for search and the feed check spinner. `ui/app.py` is the Flask server that fills in live values and checks protected actions; `ui/logic.py` handles inventory and control files. The HTML templates need Flask to render their `{{ ... }}` values, so view them through the running UI rather than opening the files directly.
 
@@ -31,10 +38,10 @@ The approved inventory supplies the stable thermostat ID and expected API name. 
 
 ## First startup in PowerShell
 
-Start Docker Desktop in Linux-container mode. Then:
+Start Docker Desktop in Linux-container mode. On a new installation, run the setup below. Once configured, you can start the project with the [MUFO desktop launcher](launcher/README.md).
 
 ```powershell
-cd 'C:\Users\teddy\thermostat-live_data_collector\v3'
+Set-Location 'C:\path\to\live_data'
 Copy-Item .env.example .env
 Copy-Item inventory\devices.example.json inventory\devices.json
 notepad .env
@@ -47,7 +54,7 @@ Set distinct strong passwords in `.env` before `up`. Keep `ENABLE_REAL_POLLING=N
 
 Open [the operator UI](http://127.0.0.1:8088). Place the private roster in `inventory/known-thermostats.json` to display the known unit IDs, exact API names, and MACs immediately. The lab copy needs this private file separately from the Git checkout. An incomplete API name appears in the roster but cannot be selected for approval.
 
-**Check IP Addresses** fetches only Tom’s feed and looks up known MACs. A proposed address stays in **Candidate IP** until the collector verifies the reported name for the approved device. Refresh the UI to see the latest updater results published to PostgreSQL. If the feed fails, the previous successful snapshot and timestamp stay visible.
+**Check Addresses** fetches only Tom’s feed and looks up known MACs. A proposed address stays in **Candidate IP** until the collector verifies the reported name for the approved device. Refresh the UI to see the latest updater results published to PostgreSQL. If the feed fails, the previous successful snapshot and timestamp stay visible.
 
 To enroll roster devices, pause collection, click **Check Addresses** in Readiness, then run **Verify Thermostats**. Select verified rows in **Known Thermostats** or open a bulk approval preview. Review the verified names and IPs, type `APPROVE`, and click **Confirm approval**. This backs up and updates `inventory/devices.json`. The saved verification results support approval for up to one hour even if the feed later becomes unavailable.
 
