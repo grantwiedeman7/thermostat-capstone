@@ -15,11 +15,10 @@ V3 is a separate local project. It collects approved Venstar `/query/info` readi
 | [grafana/](grafana/README.md) | Dashboard and read-only database account. |
 | [weather/](weather/README.md) | Separate weather collector and database. |
 | [inventory/](inventory/README.md) | Approved inventory template and private roster instructions. |
-| [launcher/](launcher/README.md) | Single-file Windows desktop launcher and build instructions. |
+| [launcher/](launcher/README.md) | Ready-to-run Windows launcher and usage instructions. |
 | `compose.dev.yaml` | Optional UI development overlay for template and static file mounts. |
 | `.gitignore`, `.dockerignore` | Exclude private runtime state and generated files from Git or Docker builds. |
 | `.gitattributes` | Uses Unix line endings for shell scripts and SQL files. |
-| `placeholde.md` | Empty historical placeholder with no runtime role. |
 | `README.md` | Project map, setup and operational quick reference. |
 
 The UI follows a familiar HTML/CSS/JavaScript layout. Edit `ui/templates/index.html` for the main page, `ui/templates/approval.html` for the approval preview, `ui/static/style.css` for the appearance, and `ui/static/main.js` for search and the feed check spinner. `ui/app.py` is the Flask server that fills in live values and checks protected actions; `ui/logic.py` handles inventory and control files. The HTML templates need Flask to render their `{{ ... }}` values, so view them through the running UI rather than opening the files directly.
@@ -82,6 +81,21 @@ SELECT * FROM thermostat_address_status LIMIT 30;
 Inspect services with `docker compose ps` and recent logs with `docker compose logs --tail=100 collector ui db`. A growing queue or old last reading deserves investigation.
 
 `docker compose down` stops V3 while preserving its named volumes. `docker compose up -d --build --wait` starts it again. **`docker compose down -v` deletes V3's local readings, queued records, control state, weather data, and Grafana data.** V2 uses a different project name and volumes; always run commands from the intended folder.
+
+## Delete Readings
+
+Pause collection and open **Collection Controls > Delete Readings**. Choose a date range or all readings, preview the counts, then type `DELETE` to confirm. Both selected days are included in America/Chicago, accounting for daylight saving changes.
+
+Deletion removes readings by observation time, poll attempts by scheduled time, and affected collector status summaries. Polling recreates summaries when resumed. Thermostat identities, approvals, the roster, address history, weather, and Grafana settings are preserved. Matching queued poll events block deletion until replay finishes and collection is paused again.
+
+Set a distinct `READINGS_DELETE_PASSWORD` in the private `.env`. On an existing installation, update the `ui`, `collector`, and `database` folders and `compose.yaml`. Keep the existing private configuration and inventory. With PostgreSQL running, apply permissions and rebuild from the project root:
+
+```powershell
+docker compose run --rm --no-deps address-migrate
+docker compose up -d --build --no-deps ui collector
+```
+
+The storage summary covers the readings table and indexes. PostgreSQL reuses freed space, so deleting rows may leave file size and laptop free space similar.
 
 ## Offline checks and limits
 

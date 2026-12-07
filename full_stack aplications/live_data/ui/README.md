@@ -35,3 +35,11 @@ docker compose logs --tail 50 ui
 ```
 
 To pick up template and asset edits on refresh, start UI with the additional `compose.dev.yaml` file. Rebuild when Python code changes. From the root, with collector and UI requirements installed, run `python -m unittest ui.test_ui` for the offline suite. Keep the live network and inventory out of tests.
+
+## Delete Readings
+
+Collection Controls displays saved reading count, dates, and readings-table and index storage. The signed confirmation preview includes reading, poll attempt, and affected status summary counts. Type `DELETE` to confirm. Collection stays paused afterward.
+
+The deletion module uses supervisor and worker locks, blocks matching queued successful or failed poll events, and deletes PostgreSQL rows in one transaction through the maintenance role. See the [database setup](../database/README.md#delete-readings-in-collector-center).
+
+The date and queue tests require Linux because locking uses `fcntl`. The optional PostgreSQL test requires an empty disposable database with a name beginning `v3_delete_test`, all project schemas and migrations, and maintenance role permissions. Configure its `PG*` variables and `READINGS_DELETE_PASSWORD` and run `python -m unittest ui.test_readings` from the project root inside Linux. This test inserts and deletes fixture data.
